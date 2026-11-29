@@ -9230,3 +9230,78 @@ its signature — the parameter discipline and the SMT discipline agree.
 | the record | same change, `research.md` F101 |
 
 ---
+
+## 123. A form that fails is not diagnosed until ONE thing varies — and golden-byte tests meet taxes the proofs never did
+
+Measured 2026-11-21 in `fstar-codec` (`test/Data.Codec.Test.CodecV2.fst`,
+finding G8 in `codec-paper-fidelity`).  Written up because **two of this
+finding's own claims were wrong before they reached this file**, which is the
+point of the entry.
+
+### Part 1 — the skill: a differential that varies two things is not a differential
+
+The task: write literal-byte tests for a combinator tier.  Two forms were
+tried for the same fact:
+
+```fstar
+let b2 : codec_v2 unit = bytes_v [0xDEuy; 0xADuy]
+
+(* A: LET-BOUND — verifies *)
+let form_let () : Lemma
+  (b2.enc () == Some (Seq.append (Seq.create 1 0xDEuy) (Seq.create 1 0xADuy))) = ()
+
+(* B: INLINE — FAILS, Error 19 *)
+let form_inline () : Lemma
+  ((bytes_v [0xDEuy; 0xADuy]).enc () ==
+     Some (Seq.append (Seq.create 1 0xDEuy) (Seq.create 1 0xADuy))) = ()
+```
+
+The first draft concluded "the record is opaque inline, so the caller must
+let-bind it" — **and over-generalised it to every combinator.**  Re-running the
+same pair on `product_v` showed the generalisation false: `product_v`'s inline
+`.enc` reduces fine.  The real rule is narrow:
+
+> **A `rec` combinator that RETURNS a record (`bytes_v`) does not reduce its
+> `.enc` in the application; a non-recursive one (`product_v`, `sum_v`,
+> `optional_v`) does.**  Let-bind the recursive one.  Both forms were then
+> re-run side by side to confirm.
+
+The reason the first differential misled: the failing case differed from the
+passing one in **two** ways — the let-binding *and* a missing `seq_of_list`
+bridge.  Fixing the binding alone did not make both pass; adding the bridge
+made both pass.  A one-line fix that makes both forms pass is evidence; a fix
+that makes only the one you expected pass is not.
+
+**The rule:** when a form fails and you already think you know why, change that
+one thing and re-run **the passing form too**.  If the passing form does not
+also pass through the stated cause, the diagnosis is unfinished.
+
+### Part 2 — the subject: golden-byte tests meet taxes the law proofs never met
+
+The tier's laws were fully proved, 0 admit, and **no instance had ever been
+applied to a concrete value** (`grep -rc '_v\b' test/*.fst` → 0 in five
+modules).  Writing those tests found four things the proofs never touched:
+
+| what | cure |
+|---|---|
+| `append e Seq.empty` is **not** `e` to SMT (every fold ends in an empty tail) | `Seq.append_empty_r` |
+| a `rec` record-returning combinator's `.enc` will not reduce applied inline | `let c = bytes_v bs` first |
+| a decoder's `if`-chain does not unfold in a **test** either | call `law_fwd`, not the definition |
+| `seq_of_list` lives in `FStar.Seq.Base`; `open FStar.Seq` re-exports it | `open FStar.Seq` |
+
+And one honest negative: a decode assertion through two nested product
+decoders **with a non-empty remainder** does not close, and `--z3rlimit 300`
+changed nothing (the §2 misleading-rlimit signal — do not keep the raise).  The
+cure is a projection lemma in the library, not a bigger budget.
+
+**The lesson for a tier claimed "done" on proof counts:** a law constrains the
+*pair* `(enc, dec)`.  A wrong `enc` with a matching wrong `dec` satisfies it.
+"Both laws, 0 admits" is a claim about the type-checker, and the type-checker
+does not look at byte formats.  Golden-byte tests are the missing half, and
+they meet a different, independent set of SMT taxes.
+
+| what | where |
+|---|---|
+| the test module (12 modules green, 0 admit) | `fstar-codec/test/Data.Codec.Test.CodecV2.fst` |
+| the retracted claims, kept as the record | `codec-paper-fidelity/research.md` G8 |
+| why it was the entry point | same change, `research.md` G6 |
