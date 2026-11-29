@@ -91,9 +91,9 @@ let rec lemma_by_list (vs: list a) : Lemma (ensures ...) (decreases vs) =
 ### Lexicographic decreases for mutual rec
 ```fstar
 let rec lemma_dispatcher (c: codec a) ...
-  : Lemma ... (decreases %[codec_depth c; 0; 0])
+  : Lemma ... (decreases %[depth c; 0; 0])
 and lemma_aux (c: codec a) (vs: list a) ...
-  : Lemma ... (decreases %[codec_depth c; 1; List.Tot.length vs])
+  : Lemma ... (decreases %[depth c; 1; List.Tot.length vs])
 ```
 
 ---
@@ -824,7 +824,7 @@ checks when constructing the record from `int` values.
 
 ### Pulse `fn` `ensures` for a fixed-16-byte struct — POINTWISE, not `seq_of_list`
 
-**Verified lesson (fstar-uuid, Custard/Pulse).**  The §11 "~12-layer"
+**Verified lesson (the package, Custard/Pulse).** The §11 "~12-layer"
 Seq-unwind limit bites TWO ways in a `#lang-pulse` `fn` that reads/writes a fixed
 16-byte record (e.g. an RFC 9562 UUID):
 
@@ -891,13 +891,13 @@ Key points:
   surface, not to a pure `Lemma`.  The pure `Lemma` induction
   (`lemma_slice_indices`, §18) is still the tool for pure-spec slice proofs;
   this pattern is the C-extractable `fn` analogue.
-- The proven 4-byte ceiling (≤4 writes per `fn`, as in `Data.Codec.Pulse`'s
+- The proven 4-byte ceiling (≤4 writes per `fn`, as in `the Pulse module`'s
   `word32be`/`word32le`) has NOT been raised — the pointwise `ensures` is what
   makes 16 writes tractable, not a higher write count per se.
 
-### ✅ Pointwise `ensures` DOES extend to VARIABLE-LENGTH copies — the `while`-loop recipe (verified 0-admit, fstar-dns 11.7)
+### ✅ Pointwise `ensures` DOES extend to VARIABLE-LENGTH copies — the `while`-loop recipe (verified 0-admit)
 
-**Verified 2026-10-09 (`fstar-dns` `0b36be6`):** the pointwise-`ensures` pattern
+**Verified 2026-10-09:** the pointwise-`ensures` pattern
 *does* extend to variable-length copies, but ONLY if every conjunct — including
 the "bytes outside the write window are preserved" framing — is stated
 **POINTWISE** (`forall j. Seq.index … == …`), never via `Seq.slice`.
@@ -2155,7 +2155,7 @@ next session while the `ls` that "confirmed" it was still in the transcript.
 Use a durable location:
 
 ```bash
-B="$HOME/.cache/xeno-backups/$(date +%Y%m%d-%H%M%S)-checked"
+B="$HOME/.cache/backups/$(date +%Y%m%d-%H%M%S)-checked"
 mkdir -p "$B" && cp src/*.checked "$B"/ 2>/dev/null && ls "$B"
 rm src/*.checked
 ```
@@ -3769,7 +3769,7 @@ unless/until the 2D induction is cracked.
    roundtrip IS general over the CONTENT [list byte] (not just closed vectors).
 6. Verify under the full build `fstar.exe --z3rlimit 80`.
 
-### ⚑ CRACKED (verified, 2026-10-04, fstar-codec `17ce564`) — the "2D wall" was a MISSING INVARIANT
+### ⚑ CRACKED (verified, 2026-10-04, the package) — the "2D wall" was a MISSING INVARIANT
 
 The §60 conclusion that a symbolic `delim` hits an uncracked 2D-induction wall
 was **WRONG**.  `take_until` IS now a genuine generic `codec (list byte)` with a
@@ -3820,7 +3820,7 @@ NOTE on `take_until`.  4/4 targets GREEN, 0 admits.
 
 ## 60b. Predicate Run (`satisfy_many1`) IS a generic `codec` — unlike delimiter content (§60)
 
-**Verified lesson (planned `satisfy-many-run-combinator`, fstar-codec).**  The
+**Verified lesson (a predicate-run combinator).** The
 §60 2D wall is specific to **delimiter**-terminated content (a multi-byte
 `delim` prefix must be excluded from the whole content).  A **single-byte
 predicate run** — "consume while `f : byte -> bool` holds" — is 1D and does NOT
@@ -3840,7 +3840,7 @@ shape `lemma_digits_process_list` already proves for the *concrete* `is_digit`.
    the induction is unchanged (single cons step per byte, stop at first
    `not (f b)`).  This is `satisfy_many0`/`satisfy_many1`.
 2. **Delimiter content (2D) → generic, via delimiter-overlap-freedom (§60
-   "⚠ CRACKED", fstar-codec `17ce564`).**  The prior §60 claim "per-instantiation
+ "⚠ CRACKED", the package).** The prior §60 claim "per-instantiation
    only" was WRONG: the obstacle was NOT a 2D induction but a missing invariant.
    Add `no_overlap_delim delim content` (no non-empty suffix `s` has
    `is_prefix_of delim (s @ delim)`) to the codec's `wfcv`; then
@@ -3850,11 +3850,11 @@ shape `lemma_digits_process_list` already proves for the *concrete* `is_digit`.
    That is exactly `take_until : codec (list byte)`.
 
 **Placement rule (the §11-correction, sharpened):** the roundtrip MUST be
-written **inside `Data.Codec.Types`**, where `lemma_seq_to_list_of_list_append`
+written **inside the core module**, where `lemma_seq_to_list_of_list_append`
 (§11 REVISED) is *transparent*.  A consumer-side attempt (e.g. a `custom`
-`token_codec : codec (list byte)` built from `fstar-mime`) CANNOT discharge the
+`token_codec: codec (list byte)` built from the package) CANNOT discharge the
 `Seq.seq_to_list (seq_of_list l ++ r)` rewrite — the bridge is opaque across
-module boundaries (the precise blocker the bespoke mime attempt hit).  This is
+module boundaries (the precise blocker a MIME codec attempt hit).  This is
 the same reason `count`/`bytes` keep their roundtrip proofs in the defining
 module (#60 checklist #2 applied to a new combinator).
 
@@ -4606,7 +4606,7 @@ AFTER `scan_doctype_go`).
 
 ## 70. Table-Driven Known-Answer Lemmas — Replace the Lookup Table with the Algorithm
 
-**Verified lesson (fstar-image, CRC-32 and GF(256))**: a codec/hash whose
+**Verified lesson (the package, CRC-32 and GF(256))**: a codec/hash whose
 correctness is pinned by "known-answer" lemmas (`crc32_of_bytes
 "123456789" == 0xCBF43926`, `gf_exp (gf_log a) == a`) CANNOT be proven while
 the computation is defined over a **256/512-entry opaque lookup table**: SMT
@@ -4656,11 +4656,11 @@ which the normalizer handles; a 256-entry `List.Tot.nth` does not.
 `logxor_commutative`, `logxor_associative`.  `gf_mul a b` = shift-XOR mod
 0x11D; commutativity/associativity/distributivity/inverse follow by induction
 on the 8 multiplier bits + the `logxor` laws.  This replaces the 14 `admit ()`
-"field axiom" sites in `Data.Image.QRCode.GF256` with real proofs.
+"field axiom" sites in `a GF(256) module` with real proofs.
 
 ## 71. Non-Linear Arithmetic + Recursive Unfold — the `length (split …)` Wall
 
-**Verified blocker (fstar-image, `Data.Image.PNG.Encode`)**: proving
+**Verified blocker (the package, `an encode module`)**: proving
 `length (filter_all_scanlines (split_scanlines data sl)) == height * (sl + 1)`
 from `valid_image` (`length data = width * height * bpp`) and `sl = width * bpp`
 does NOT discharge, no matter the lemma scaffolding.  SMT must chain THREE
@@ -4701,7 +4701,7 @@ not under-resourced; near-zero rlimit consumed).
 
 ### Also relevant (the ascii-codec lossy roundtrip)
 
-A "roundtrip" lemma must match the ACTUAL semantics: `Data.Image`'s ascii codec
+A "roundtrip" lemma must match the ACTUAL semantics: the image module's ascii codec
 thresholds gray pixels (dark `<128` → `0x00`, light `>=128` → `0xFF`), so
 `decode_ascii (encode_ascii img) == Some img` is FALSE for e.g. pixel `0x50`.
 The correct lemma is a THRESHOLD roundtrip (`map threshold img.data`), not
@@ -4710,7 +4710,7 @@ a lossy map silently makes the naive roundtrip unprovable (and false).
 
 ## 72. Look-Back Byte Transforms (PNG filters) — Forward Accumulator + `take`/`drop` Invariant
 
-**Verified (fstar-image `Data.Image.PNG.Filter`, 0-admit)**: the PNG
+**Verified (0-admit)**: the PNG
 Sub/Up/Average/Paeth filters are *look-back* transforms — output byte `i`
 depends on input byte `i - bpp` (and the prior row).  Their roundtrip
 `reconstruct (filter row) == row` proved cleanly via ALL FOUR of:
@@ -4777,12 +4777,12 @@ without a `prev`-irrelevance lemma).
 
 ## 73. GF(2^n) Field Laws — Algorithmic Multiply + Fuel Unfold + Finite-Group Reality
 
-**Verified (fstar-image `Data.Image.QRCode.GF256`, foundation 0-admit; hard laws
+**Verified (foundation 0-admit; hard laws
 in progress)**: proving the GF(2^8) field laws (commutativity/associativity/
 distributivity/multiplicative-inverse) for QR Reed-Solomon is a *finite-field
 formalization*, distinct from every prior codec/scan/roundtrip proof.  The
 mechanics below are the de-risked unlock; the laws themselves are a substantial
-induction tower (see the tasks.md "hard half" notes for the full plan).
+induction tower (the hard half is a separate induction plan).
 
 ### The unlock: `--fuel`/`--ifuel` makes SMT unfold recursive arithmetic
 
@@ -4836,7 +4836,7 @@ step).  So **state known-answer lemmas at the `gf_mul_go` nat level, not the
 
 - `let l : Lemma (P) = assert_norm P` → **Error 187** "Effect Lemma used at an
   unexpected position".  Use `let l () : Lemma (ensures P) = assert_norm P`
-  (the `()`-unit + explicit `ensures` form, exactly as `Data.Image.PNG.CRC`).
+ (the `()`-unit + explicit `ensures` form, exactly as `a CRC module`).
 - `assert_norm` **cannot normalize through `U8.uint_to_t`** (the `Mk`-constructor
   `U8.t` is opaque).  Bridge `v`-level facts with `U8.v_inj` only *after* the
   `assert_norm` on the nat term; or just keep the lemma nat-level.
@@ -4921,7 +4921,7 @@ the `k = 8` guard).  Count DOWN with `decreases k` and `k - 1` instead.
 
 ## 74. GF(2^n) Commutativity Is a Non-Linear-Arithmetic Wall; ReedSolomon Local-Loop Hoisting
 
-**Verified (fstar-image 2026-10-03).** Two results — one landing, one honest blocker.
+**Verified (2026-10-03).** Two results — one landing, one honest blocker.
 
 ### (a) gf_mul accumulator linearity PROVES (0-admit)
 
@@ -4945,8 +4945,7 @@ De-risking confirmed the MATH (not yet the PROOF):
   that `--fuel 16 --ifuel 8` makes Z3 spin on.  That much is a real wall for the
   DOUBLING form.
 
-**Refined unlock (see tasks.md Phase 6 PLAN OF EXPERIMENTS — do NOT treat the
-above as a permanent blocker):** use the POSITION-INDEXED `clmul` (bit k of `a`
+**Refined unlock (do NOT treat the above as a permanent blocker):** use the POSITION-INDEXED `clmul` (bit k of `a`
 contributes `a * pow2 k` with `a` FIXED `< 256` — §53/§74(a)) and split the
 binary-expansion step through `lemma_xor_bit_even`
 (`nat_xor (pow2 j) (a·pow2(j+1)) 16 = pow2 j + a·pow2(j+1)` — the two terms are
@@ -4960,7 +4959,7 @@ The remaining 6.3 tower (`lemma_nat_xor_double` → `lemma_xor_bit_even` →
 `lemma_expand_is_b` → `lemma_inner_expand` → `lemma_clmul_eq_outer` →
 `lemma_outer_sym`) is a finite set of STRUCTURAL lemmas, each testable in
 isolation in a scratch module under a hard `{ sleep N && kill }` guard — see the
-Phase 6 plan in tasks.md.  6.4 (assoc) needs the reduce idempotent/linear
+the plan for that phase.  Assoc needs the reduce idempotent/linear
 homomorphism; 6.5/6.6 (inverse + exp/log) are FINITE-GROUP (Fermat) and remain
 hard.
 
@@ -5019,7 +5018,7 @@ query that already diverged Z3 once this session; land #1–#3 first and re-meas
 
 ## 75. `admit()` on a finite-table lemma can mask a FALSE statement — audit the data
 
-**Verified (fstar-image DataEncoding, 2026-10-03).** `lemma_capacity_monotonic`
+**Verified (2026-10-03).** `lemma_capacity_monotonic`
 (`v1 <= v2 ==> total_data_codewords v1 e <= total_data_codewords v2 e`) was
 `admit()`-backed.  Attempting a real proof (refactor `total_data_codewords` into a
 `capacity_column : ecl -> list nat` lookup + per-column `assert_norm` monotonicity
@@ -5042,14 +5041,14 @@ normalizer is the problem.)
 
 ## 76. Extraction-Audit Learnings — value-level coverage anchors + the "dead variant" extraction trap
 
-**Verified (fstar-codec/fstar-uuid/fstar-mime repos, 2026-10-04).** A full
+**Verified (2026-10-04).** A full
 code-quality/coverage/uniformity audit of the three Round-2 extracted repos.
 Three load-bearing lessons:
 
 ### (a) "100% lemma coverage" does NOT mean "100% definition coverage"
 
 The anchor modules anchored every `lemma_*` and every Pulse `fn` — but silently
-SKIPPED value-level definitions.  In `fstar-codec`, the `_co0`(token)…`_co18`(label)
+SKIPPED value-level definitions. One anchor list, e.g., ran `_co0`…`_co18`
 anchor list had NO entry for `alt`, and `one_of`/`take_until` (which return
 `(enc, dec, wfcv)` **triples**, not `codec` records) plus their helper towers
 (`one_of_enc/dec/mem`, `scan_until_split/content/rest`, `take_until_dec/enc/wfcv/…`)
@@ -5060,7 +5059,7 @@ the full `grep -nE '^let |^fn '` set, not just `lemma_*`.**  The precise
 enumeration in §9 (`comm` of the `_lemma_` sets) is NECESSARY but NOT SUFFICIENT:
 it catches lemmas only.
 
-#### (a′) The parity-check itself has TWO false-positive traps (fstar-image, 2026-10-09)
+#### (a′) The parity-check itself has TWO false-positive traps (the package, 2026-10-09)
 
 When re-establishing anchor parity after an adversarial review found a **false
 "100% coverage" claim** (88 public lemmas unanchored), the automated diff must
@@ -5068,9 +5067,9 @@ account for two name-matching subtleties, or it under/over-counts:
 
 1. **Qualified anchor names split the bare-name grep.**  The integration test
    anchors same-named lemmas from DIFFERENT modules via a module prefix — e.g.
-   `let _filter_lemma_take_all = Data.Image.PNG.Filter.lemma_take_all` and
-   `let _deflate_lemma_take_all = Data.Image.PNG.Deflate.lemma_take_all` (also
-   `Data.Image.Pulse.lemma_tag_roundtrip` × 3).  A naive
+ `let _filter_lemma_take_all = FilterModule.lemma_take_all` and
+ `let _deflate_lemma_take_all = DeflateModule.lemma_take_all` (also
+ `PulseModule.lemma_tag_roundtrip` × 3). A naive
    `grep -oE 'let _[a-z0-9_]+ = [A-Za-z_][A-Za-z0-9_]*'` + `sed 's/.* = //'`
    only extracts the BARE name, so `lemma_take_all` looks unanchored even though
    it IS anchored (qualified).  **Fix: strip the module prefix with
@@ -5096,7 +5095,7 @@ silently over-reports (false "gap") or under-reports (true gap).
 
 ### (b) A "dead" `None` variant of a decode-result sum can be LOAD-BEARING for extraction
 
-`Network.MIME.Pulse` had `opt_content_type = OCO_None | OCO_Some of
+`the Pulse module` had `opt_content_type = OCO_None | OCO_Some of
 (content_type & U32.t)` where `OCO_None` is constructively unreachable
 (`decode_content_type` always returns `OCO_Some`).  "Remove the dead variant"
 looks like a clean refactor — it is NOT.  Making it a **single-constructor** sum
@@ -5117,7 +5116,7 @@ correctness gate for a Pulse module; the full deliverable set is.
 
 ### (d) Generated-constant naming: document the identifier-escaping convention in fsdoc
 
-`fstar-mime` auto-generates 2280 registry constants from IANA names.  The IANA
+one project auto-generates 2280 registry constants from IANA names. The IANA
 subtype string `amr-wb+` → the F* identifier `audio_amr_wb_plus_` (trailing `+`
 becomes a trailing `_plus_`) and a leading digit `1d-interleaved...` →
 `application__1d_interleaved...`.  Both look like bugs to a reader (`_plus_` with
@@ -5129,7 +5128,7 @@ self-explanatory.  Reviewer flags a naming smell; closure is a doc, not a rename
 
 ### (e) A bare `let _ = f` coverage anchor generates NO VC — the scoped admit is inert
 
-Coverage-anchor modules (`Network.MIME.Test.Integration`, `Data.Codec.Test.
+Coverage-anchor modules (`the integration test module`, `the test module
 Integration`) wrap their `let _f = f` bindings in `#push-options
 "--admit_smt_queries true"`.  This looks alarming but is INERT: `let _ = f`
 simply references a value, generating zero verification conditions (no roundtrip
@@ -5152,7 +5151,7 @@ papered over.)
 
 ## 77. Mutual-recursion-lemma invariant: `(k + length tail) / N` for consume-N-emit-1 chains
 
-**Verified (fstar-image DataEncoding, 2026-10-03).** `bits_to_bytes` is an 8-way
+**Verified (2026-10-03).** `bits_to_bytes` is an 8-way
 `let rec bits_to_bytes_b0 … and b1 … and … b7` chain that consumes one bit per
 step and emits a byte every 8 bits.  Proving `length (bits_to_bytes bs) = length bs / 8`
 looked like a mutual-recursion wall (each `and`-helper has a different arg arity).
@@ -5180,7 +5179,7 @@ alone.
 
 ## 78. `--admit_smt_queries true` ≠ `admit ()` — and it is often removable with a bound lemma
 
-**Verified (fstar-image DataEncoding, 2026-10-03).** Three `#push-options
+**Verified (2026-10-03).** Three `#push-options
 "--admit_smt_queries true"` regions wrapped `total_data_codewords`, `encode_bytes`,
 and `string_to_latin1_bytes`.  They are NOT `admit ()`/`assume` — `grep 'admit|assume'`
 does not flag them, and "0-admit" in the project only bans `admit ()`/`assume`.
@@ -5205,11 +5204,11 @@ ask "what single refinement/bound is SMT failing?" — usually it is one
 `map` lambda when its only job is to produce the argument's refinement (the
 `ensures` is the bound the lambda then uses).
 
-## 79. `open Data.Codec` shadows `pow2` with an `int` return — a silent refinement-killer
+## 79. `open the facade module` shadows `pow2` with an `int` return — a silent refinement-killer
 
-**Verified (fstar-image QRCode Matrix/Encode, 2026-10-04).** `Data.Codec.Types.pow2`
+**Verified (2026-10-04).** the core module's `pow2`
 is declared `let rec pow2 (n: nat) : Tot int` (returns **`int`**, not `nat`/`p>0`).
-Any module that does `open Data.Codec` (or `open Data.Codec.Types`) gets that
+Any module that does `open the facade module` (or `open the core module`) gets that
 `pow2`, and then division/`nonzero` refinements silently break:
 
 ```fstar
@@ -5230,16 +5229,16 @@ let rec pow2_pos (n: nat) : Tot (p:nat{p > 0}) (decreases n) =
   if n = 0 then 1 else 2 * pow2_pos (n - 1)
 ```
 
-`Data.Image.QRCode.DataEncoding` and `.GF256` already define their own local
+the data-encoding and GF(256) modules already define their own local
 `pow2` with a positive refinement; the bug only bites modules that fall back to
-the `open Data.Codec` shadow.  Name it `pow2_pos` (not `pow2`) so it cannot be
+the `open the facade module` shadow. Name it `pow2_pos` (not `pow2`) so it cannot be
 accidentally re-shadowed.  This is the SAME class as §78 — a single missing
 refinement, not a proof gap: the "pre-existing errors" in the GADT-era source
 were never a real algorithm bug, only the wrong `pow2`'s return type.
 
 ## 80. `select_best_mask`-style loops: refine the ACCUMULATOR param, not a post-hoc admit
 
-**Verified (fstar-image Matrix, 2026-10-04).** An "iterate `mid` 0..7, keep the
+**Verified (2026-10-04).** An "iterate `mid` 0..7, keep the
 best" loop returns `nat{0 <= r /\ r <= 7}`.  The GADT-era source admitted the
 range with `--admit_smt_queries true` + a "Category (b)" comment.  The fix needs
 NO lemma and NO admit — refine the recursion's parameters so the range is a
@@ -5268,7 +5267,7 @@ the whole recursion.
 
 ## 81. A `% 256` (or `% N`) narrowing of `char`/code-point to `byte` silently reclassifies out-of-domain input
 
-**Verified (fstar-codec `char_to_byte`, 2026-10-04).** `Data.Codec` had:
+**Verified (2026-10-04).** `the facade module` had:
 
 ```fstar
 let char_to_byte (c: FStar.Char.char) : byte =
@@ -5309,7 +5308,7 @@ the vector that distinguishes the fix from the bug.
 
 ## 82. GF(2^8) field-law tower — verified milestones + the remaining homomorphism/Fermat work
 
-**Verified (fstar-image GF256, 2026-10-04, in progress).** The six hard field
+**Verified (2026-10-04, in progress).** The six hard field
 facts (mul comm/assoc/distrib, inverse, exp/log consistency) are a genuine
 finite-field formalization, distinct from all prior codec proofs.  Progress to
 date, all 0-admit:
@@ -5368,7 +5367,7 @@ bits ≥ 8 that need re-folding; loop until `< 256`).
 
 ## 83. The correct carry-less reduction fold is `0x11D << (d-8)`, NOT `0x1D` — and it auto-clears bit d
 
-**Verified (fstar-image GF256 Phase 6, 2026-10-04).**  Reducing a carry-less
+**Verified (2026-10-04, phase 6).** Reducing a carry-less
 product `c` (`< 2^16`, i.e. degree ≤ 14) modulo the primitive poly
 `x^8+x^4+x^3+x^2+1` (0x11D) uses the **full 9-bit** 0x11D, not the "low part"
 0x1D:
@@ -5438,7 +5437,7 @@ All 0-admit, verified under `nix develop` (`fstar.exe --z3rlimit 120`):
   (8-bit side), both landing on `nat_xor (2a-256) 29 8`.
 
 **New `clmul`/`reduce` definitions landed** (commit 3407b66): `xor16`,
-`pow2_pos` (refined positive `pow2`, mirroring DataEncoding/Matrix — the plain
+`pow2_pos` (refined positive `pow2`, mirroring the data-encoding and matrix modules — the plain
 `pow2 : nat -> nat` is NOT a valid divisor), `bit x k = (x / pow2_pos k) % 2`,
 `clmul_go`/`clmul` (position-indexed, `a` fixed), `refold = 0x11D`,
 `reduce_from c d`/`reduce c = reduce_from c 14` (single descending pass — verified
@@ -5488,7 +5487,7 @@ recursive `a'` bound follows.  Do NOT re-run a global `--fuel 4 --ifuel 4` linea
 query — it spins.
 
 **✅ CRACKED (2026-10-05):** the two atoms ARE proven 0-admit, and the invariant
-is SHARPER than "a·2^k < 2^16".  Landed in fstar-image `17f715a`:
+is SHARPER than "a·2^k < 2^16". Landed:
 - `lemma_raw_mul_doubles_bound a0 k : a0 < 256 /\ k <= 7 ⟹ a0 * pow2 k < pow2 15`
   — the *sharp* crossing: the multiplicand is doubled at most 7 times while `b < 2^8`
   still has set bits; the 8th doubling (a0·2⁸ < 2¹⁶) is the DEAD, never-XORed value.
@@ -5505,7 +5504,7 @@ inputs `< 2^15` — the single descending pass 14→8 is *incomplete* for bit-15
 (full 16-bit operands give ~50% mismatch).  `raw_mul a b < 2^15` always (max 32766),
 so the bridge `reduce (raw_mul a b) = gf_mul_go 0 a b` is within linearity scope.
 
-**Bridge atoms LANDED 0-admit (fstar-image `113c949`):**
+**Bridge atoms LANDED 0-admit:**
 - `lemma_xor_16_eq_8 x y : xor16 x y = xor8 x y` for `x,y < 256` (via `lemma_xor_pad 8 8`).
 - `lemma_reduce_id c : reduce c = c` for `c < 256` (`lemma_reduce_from_drop_high c 14`
   + bit-8-zero makes `reduce_from c 8 = c`).
@@ -5528,7 +5527,7 @@ The planned clean form is `nat_xor (if bx=1 then r else 0) (if yb=1 then r else 
 (`bx ∈ {0,1}` ⇒ the conditional is multiplication by the bit) rewrite before SMT.  Try
 that (`if bx=1 then r else 0  ≡  bx * r`) next, NOT raw case-fuel.
 
-**✅ SELECT ATOM CRACKED (2026-10-05, fstar-image `84ae36c`):** the `bx*r` route
+**✅ SELECT ATOM CRACKED (2026-10-05, the package):** the `bx*r` route
 side-steps the conditional, but the REAL unlock is a **BOOLEAN selector**, not a
 `nat` with `<= 1`.  The 0-admit lemmas landed this session:
 
@@ -5607,8 +5606,7 @@ any remaining bit test — use `match bx` (bool) not `nat{bx<=1}`.  And the
 types as `int`; use a fuel counter or an `int`-typed measure, not a combined
 `(256-a)*257 + 256-b` (the `*` collides with tuple-`*` in a `list (nat*nat)` return).
 
-**✅ PROGRESS (2026-10-06 session): bilinearity LANDED 0-admit (`fstar-image`
-`4200cc4`).**  The carry-less product's distributivity law (plan Lemma 3):
+**✅ PROGRESS: bilinearity LANDED 0-admit.**  The carry-less product's distributivity law (plan Lemma 3):
 - `lemma_xor16_middle p q r s : (p.r).(q.s) = (p.q).(r.s)` — the middle-four
   xor16 interchange, a 5-step `lemma_xor_assoc`/`_comm` chain.  (The chain order
   matters: assoc p r (q.s); assoc r q s; comm r q; assoc q r s; assoc p q (r.s).)
@@ -5630,7 +5628,7 @@ the end" off-by-one (i reaches 8, then 9) AND the product bound
   then expand `a = XOR_i bit_i a · 2^i` to get the symmetric double sum
   `XOR_{i,j} bit_i a · bit_j b · 2^{i+j}`.
 
-**✅ GRID FOLD-SWAP LANDED 0-admit (`fstar-image` `8bd00d2`):** the double-XOR
+**✅ GRID FOLD-SWAP LANDED 0-admit:** the double-XOR
   order-independence fact is proven (`grid_sum f n m = grid_sum_t f n m`), with
   helpers `lemma_grid_t_zero`, `lemma_row_append` and NO dead parameters on the
   folds.  **KEY GOTCHA:** a dead `width` param on `fold_row`/`grid_t` (an unused
@@ -5659,11 +5657,10 @@ land next):**
 - `clmul a b = dsum a b` chains `clmul`'s own set-bit form, the bit-decompose of
   `a`, and a reindex `(i,k)↔(i,j)`; `clmul`-sym then falls out of `lemma_grid_swap`.
 
-**✅ SYMMETRY LANDED 0-admit (2026-10-07, fstar-image `543a711`+`70c6839`+
-`8b2dad5`).**  `lemma_clmul_sym a b : clmul a b = clmul b a` is proven at the
+**✅ SYMMETRY LANDED 0-admit.**  `lemma_clmul_sym a b : clmul a b = clmul b a` is proven at the
 coeffcient level via index transposition.  The bit-decomposition tower and the
 `clmul = dsum` bridge are all 0-admit under `fstar.exe --z3rlimit 500`.  Landed
-lemmas (see tasks.md §6b items 2a/2b/2c for the full list):
+lemmas (see the task list items 2a/2b/2c for the full list):
 - **Bit decomposition (2a):** `bits_xor`/`bits_sum`, `lemma_bit_low`,
   `lemma_xor_disjoint`/`_high`, `lemma_bits_sum_mod`/`_recover`/`_bounded`,
   `lemma_bits_xor_eq_sum`/`lemma_bits_xor_recover`.
@@ -5710,12 +5707,12 @@ lemmas (see tasks.md §6b items 2a/2b/2c for the full list):
    Watch the operand ORDER: the 0 is on the LEFT in `xor16 0 X`.
 
 **NEXT (the only genuinely hard fact left): item 4 `lemma_reduce_hom` — see**
-the polynomial-substitution rewrite plan in tasks.md §6b item 4.  The bit-indexed
+the polynomial-substitution rewrite plan.  The bit-indexed
 `reduce_from` fold is still the §83 wall (unfolding `reduce_from c 14` for
 symbolic `c` spins); REWRITE `reduce` as a monomial-list substitution `x⁸ ↦
 x⁴+x³+x²+1`, not a bit-position case-fold.
 
-**✅ ITEM 4a LANDED 0-admit (2026-10-07, fstar-image `e748224`) — the ADDITIVITY
+**✅ ITEM 4a LANDED 0-admit (2026-10-07, the package) — the ADDITIVITY
 half of the reduce hom is CRACKED via polynomial substitution.**  The bit-indexed
 `reduce_from` descending fold was the §83 wall because unfolding it for symbolic
 `c = xor16 x y` spins SMT.  The fix is EXACTLY the plan: define `reduce` as a
@@ -5755,8 +5752,8 @@ BIT-LINEAR map, not a descending case-fold.
    lemma's `requires` uses, else the IH won't thread.
 5. **`lemma_xor_zero a bits` needs `a < pow2 bits` — and for a LITERAL `a` like
    `29`, `29 < pow2 16` does NOT discharge unless you `assert_norm (pow2 16 =
-   65536)` first.**  Hit this landing `lemma_subst_hi_double`/`lemma_reduce_sub_double`
-   (`a2460f1`): calling `lemma_xor_zero 29 16` failed with `Failed to prove: 29 <
+   65536)` first.**  Hit while landing `lemma_subst_hi_double`/`lemma_reduce_sub_double`:
+   calling `lemma_xor_zero 29 16`: failed with `Failed to prove: 29 <
    pow2 16` because `pow2 16` was not normalized.  Add the `assert_norm` in the
    lemma body before the call.  (Same applies to `n_sub < pow2 16` via
    `assert_norm (n_sub = 29)`.)
@@ -5769,13 +5766,12 @@ facts.  With additivity + clmul_sym + clmul bilinearity landed, comm and distrib
 fall out of the bridge + `lemma_xor_16_eq_8`; assoc/inverse/exp-log need the
 multiplicative hom.
 
-**📋 NEXT-SESSION PLAN (2026-10-07, locked after item 4a landed `e748224`;
-REVISED 2026-10-08 after step 1 landed `a2460f1`):**
+**📋 NEXT-SESSION PLAN (locked after item 4a landed; revised after step 1):**
 in EXACT order, each 0-admit under the dev-loop guard `fstar.exe --z3rlimit 500`
 (NO `admit()` in scratch):
 
 1. **✅ `lemma_reduce_sub_double a : reduce_sub (2*a) = red a`** for `a < 256` —
-   **LANDED 0-admit (fstar-image `a2460f1`, 2026-10-08).**  The `a < 128` branch
+ **LANDED 0-admit (the package, 2026-10-08).** The `a < 128` branch
    is `lemma_subst_id (2a)` + `lemma_reduce_sub_id`; the `a >= 128` branch uses a
    new helper `lemma_subst_hi_double a m : subst_hi (2a) m = n_sub`
    (128 <= a < 256, 1 <= m <= 8).  PROOF SHAPE (verified): doubling a byte toggles
@@ -5833,18 +5829,18 @@ hard half remains `256 <= x < 2^15` (the general 16-bit operand): `2x` is a SHIF
 (not an XOR-fold), so `lemma_reduce_sub_xor` (additivity) alone does NOT reach it
 — `2x` must be decomposed over `bits_xor`/`bits_sum` (the landed bit-decomposition
 `lemma_bits_xor_recover`/`lemma_bits_sum_recover`), then `subst`/`subst_hi` commuted
-with the shift via `lemma_xor16_double_gen` (doubling-distributes-over-XOR, landed
-`4200cc4`).  This is the SECOND-SESSION substantive proof, not a one-liner.
+with the shift via `lemma_xor16_double_gen` (doubling-distributes-over-XOR).
+This is the second-session substantive proof, not a one-liner.
 
-**✅ Bucket B (image-review-remediation §2–§5) DONE 2026-10-10 (0-admit,
-fstar-image `a5a0d97`..`de8e858`):** all RFC-vector-independence lemmas, the
-`select_best_mask` wiring, and the full basen→image scaffold — again, no field-law
+**✅ Bucket B DONE 2026-10-10 (0-admit,
+the package):** all RFC-vector-independence lemmas, the
+`select_best_mask` wiring, and the full scaffold — again, no field-law
 lemmas.  The field laws (this §82/§83 tower) remain Bucket A and are UNCHANGED by
 Bucket B: the next atom is still the doubling-commutation `reduce_sub (2x) =
 reduce_sub (2·reduce_sub x)` (general `x < 2^15`), then the bridge, then comm/distrib
 (free), then the multiplicative hom → assoc, then Fermat inverse + exp/log.
 
-**✅ LANDED (2026-10-10, fstar-image `88e4815`): field-doubling (`red`) is
+**✅ LANDED (2026-10-10, the package): field-doubling (`red`) is
 GF(2)-linear — `lemma_red_xor a b : red (xor8 a b) = xor8 (red a) (red b)`** for
 bytes, plus `lemma_xor16_double_of_xor8 a b : xor16 (2a) (2b) = 2 · xor8 a b` (via
 `lemma_nat_xor_double a b 16` + `lemma_xor_pad a b 8 7`).  `red` = multiply by the
@@ -5864,7 +5860,7 @@ via the just-landed `lemma_red_xor`.  So the whole thing is the single monomial 
 **`mono (j+1) = red (mono j)`** (`mono j = reduce_sub (2^j)`).  `j<8` = `lemma_reduce_sub_double`;
 the hard `8 <= j <= 14` case needs `subst (2^j) = 2^{j-8}·n_sub`.
 
-**✅ MONOMIAL ATOMS LANDED 0-admit (2026-10-10, fstar-image `89be5fb`):** the
+**✅ MONOMIAL ATOMS LANDED 0-admit (2026-10-10, the package):** the
 `subst (2^j) = 2^{j-8}·n_sub` decomposition is now COMMITTED, not scratch —
 - `lemma_bit_pow2` / `_self` / `_lt` / `_gt`: `bit (2^j) i = 1` iff `i = j`.  The
   `i < j` case (`2^j / 2^i = 2^{j-i}` even) needs **`FStar.Math.Lemmas.cancel_mul_div
@@ -5882,7 +5878,7 @@ the hard `8 <= j <= 14` case needs `subst (2^j) = 2^{j-8}·n_sub`.
 - support: `lemma_xor_zero16_r x : xor16 x 0 = x`, `lemma_powj_nsub_bound`
   (`2^{j-8}·n_sub < 2^16`, max `2^6·29 = 1856`).
 
-**✅ MONOMIAL-DOUBLING LANDED 0-admit (fstar-image `63f17e1`+`413c9f1`, 2026-10-10).**
+**✅ MONOMIAL-DOUBLING LANDED 0-admit (the package, 2026-10-10).**
 `lemma_monomial_double j : mono (j+1) = red (mono j)` for `j <= 14`, where
 `mono j = reduce_sub (pow2_pos j)`.  The hard band `8 <= j <= 14` collapses (exactly as
 characterized above) to `subst (2v) = red (subst v)` for `v = 2^k·n_sub`, `k in [0,6]`,
@@ -5899,7 +5895,7 @@ in a range alongside the per-branch literal exclusions).  The `requires` must be
 **EXACT DISJUNCTION** `j = 8 \/ j = 9 \/ ... \/ j = 14` — then the whole 7-way band
 discharges in <1s.  (The caller `j <= 14` discharges the disjunction for free.)
 
-**⭐ SCALAR-OUT ATOMS LANDED (fstar-image `413c9f1`):** `lemma_subst_scale`,
+**⭐ SCALAR-OUT ATOMS LANDED:** `lemma_subst_scale`,
 `lemma_reduce_sub_scale`, `lemma_red_scale` — a bit `b ∈ {0,1}` factors out of each
 map: `subst (b·c) = b·subst c`, `reduce_sub (b·c) = b·reduce_sub c`, `red (b·m) = b·red m`.
 Proof is a Boolean case split (`b=0`: `subst 0 = 0` via `lemma_subst_id 0`; `b=1`:
@@ -5928,7 +5924,7 @@ Also verified clean: `lemma_fold_xor_bounded` (fold of `<2^16` terms is `<2^16`)
 > WRONG — see §60b and §60 "⚠ CRACKED".**  A 1D predicate-RUN (`satisfy_many1 f`)
 > IS a generic 0-admit `codec` (§60b), AND the 2D delimiter-content
 > (`take_until`) is ALSO now a generic 0-admit `codec (list byte)` (§60 "⚠ CRACKED",
-> fstar-codec `17ce564` — the obstacle was a missing INVARIANT, delimiter-overlap-
+> the package — the obstacle was a missing INVARIANT, delimiter-overlap-
 > freedom `no_overlap_delim`, not an uncracked induction).  Neither is
 > per-instantiation.  A hand-written list scanner is a **Mandate 22 violation** —
 > use `satisfy_many1` (1D run) or `take_until` (delimiter-terminated run), do NOT
@@ -5936,7 +5932,7 @@ Also verified clean: `lemma_fold_xor_bounded` (fold of `<2^16` terms is `<2^16`)
 > an *internal* recipe (what a codec's `.dec` does internally), NOT as a license
 > to hand-roll a scanner in a consumer package.
 
-**Verified (fstar-dns `Network.DNS`, 0-admit, 2026-10-04).**  A variable-length
+**Verified (0-admit, 2026-10-04).** A variable-length
 *dotted-list* decoder (e.g. DNS `label ('.' label)*`, MIME `type "/" subtype`) that
 scans a run of chars with a **reversed accumulator** (prepending each byte, the
 natural `match bs with b::rest -> go rest (b::cur)` shape) produces `cur == rev run`.
@@ -6000,7 +5996,7 @@ guard through `rev`) + `append_l_nil` (to drop `rev run @ []`).
 
 ## 85. `sep_by1` (variable-length separator interleave) — TWO walls, and neither is a dodge
 
-**Session 2026-10-05.**  Mandate 22 ("no bespoke parser outside [Data.Codec]")
+**Session 2026-10-05.** Mandate 22 ("no bespoke parser outside [the facade module]")
 exposed that DNS's dotted form `label ('.' label)*` and any `type "/" subtype`
 interleave need a **separator-fold combinator** that the codec library lacked.
 `count n c` writes `n` elements back-to-back with NO separator; `take_until`
@@ -6084,7 +6080,7 @@ as an explicit OPEN with the honest scope.*  The fix is enforced now:
 
 ### ✅ LANDED 2026-10-07 (0-admit, `make check` GREEN) — two MORE bugs beyond the §85 walls
 
-`sep_by1` is now a genuine `codec (list a)` in `fstar-codec` (`39f3b53`); DNS
+`sep_by1` is now a genuine `codec (list a)` in the package; DNS
 was rewritten over it (`domain_codec = sep_by1 label_codec (byte_val 0x2Euy)
 127`, bespoke scanners deleted).  Writing it surfaced TWO proof bugs NOT in the
 original §85 recipe; both are real and now recorded:
@@ -6186,7 +6182,7 @@ cost real turns.
 
 ### Finding: `option`-valued `unapply` CANNOT express a prefix codec
 
-The Lean port (`../lean-codec`) has
+The Lean port (a sibling repo's README) has
 
 ```lean
 structure Iso (α β : Type) where
@@ -6249,7 +6245,7 @@ recursive `decode` (Lean's shape) — a different project.
 | 4 | `rest_cond : a -> seq -> prop` as a hypothesis of both laws | **circular through `product`**: hypothesis is about the *encoded* `v1`, `law_bwd` needs it about the *decoded* `v1'`, and relating them needs the very laws that need it |
 | 5 | value-free `rest_cond : seq -> prop` in **both** laws | **not prefix-closed**: `c1.rest_cond ((e1++e2)++r)` cannot be derived from `c1.rest_cond e1`.  (Machine-checked counterexample.) |
 
-### The shape that DID verify (`spike-amendment5.fst`)
+### The shape that DID verify (the probe)
 
 ```fstar
 noeq
@@ -6371,7 +6367,7 @@ alt_ok (Inl x) e = c1.wfcv x && Seq.length e > 0 &&     p1 (Seq.index e 0)
 alt_ok (Inr y) e = c2.wfcv y && Seq.length e > 0 && not (p1 (Seq.index e 0))
 ```
 
-This is not a weakening — `Data.Codec.Types:2417`'s existing `alt_wfcv` states
+This is not a weakening — `the core module:2417`'s existing `alt_wfcv` states
 exactly it, and the existing `alt_roundtrip` already consumed it.  The lesson is
 about *diagnosis*: I initially wrote a prose note claiming "the law is too weak
 for `alt`", which was wrong, and the two-sided failure was the evidence against
@@ -6745,7 +6741,7 @@ generalises to none of them:
 | **forced but VACUOUS** | greedy `satisfy_many0`: `wfcv_prop = fun _ -> True` | adds `&& True` | a deletion test *cannot* register anything, because there is no difference (see §91) |
 | **forced but a NO-OP PROJECTION** | `label`: `wfcv_prop = c.wfcv_prop` and `wfcv = c.wfcv` | folds to `c.wfcv && c.wfcv` | the legacy `wfcv` is already the conjunct's projection |
 
-So: F31 (§92) tells you a value-dependent prop **cannot be a field**.  It does
+So: §92 tells you a value-dependent prop **cannot be a field**.  It does
 **not** tell you that moving it into `wfcv` changes the guard in any way that
 matters.  Decide the proof-side consequence separately, per site, and write the
 verdict down — a per-site table, not a rule of thumb.
@@ -7068,7 +7064,7 @@ any proof effort went into it.
 
 ## 96. A decoder that accepts NON-IMAGE input breaks `law_bwd` — check canonicality before proving
 
-A `codec_v2`-style backward law is
+A `a codec record`-style backward law is
 
 ```fstar
 law_bwd : dec s = Some (v, r) ==> exists e. enc v = Some e /\ s == e ++ r
@@ -7087,7 +7083,7 @@ permissive decoder are incompatible with a strict backward law.
 **Two consequences for any per-field disposition table:**
 
 1. It **cannot see this**.  A table that asks "does `wfcv` / `wfcv_prop` /
-   `rest_cond` / `roundtrip` survive `codec_v2`?" can answer every row
+   `rest_cond` / `roundtrip` survive `a codec record`?" can answer every row
    correctly and still be wrong about the leaf, because the defect lives in the
    decoder's *acceptance language*.
 2. So run an explicit sweep, per leaf: **is `dec`'s domain exactly `enc`'s
@@ -7101,7 +7097,7 @@ start the proof.
 
 ### The sweep pays for itself: two witnesses in one library
 
-Run on the seven leaf codecs of `fstar-codec` (2026-11-07), it found the
+Run on the seven leaf codecs of the package (2026-11-07), it found the
 expected one (`varint`) **and a second nobody predicted** (`digits_to_int`):
 
 ```
@@ -7381,9 +7377,6 @@ variable, write one call site in the same file.  A lemma with no call site has
 discharged its statement and nothing else.  Alternatively state thresholds
 against literals and do the reduction inside the proof.
 
-| what | where |
-|---|---|
-| both horns, measured | `codec-strict-isomorphism` `probe-f42/VARINT_CANON.fst`, `research.md` F59 |
 
 ## 101. `grep '^let lemma_'` is not a lemma count, and not a coverage sweep — F* has THREE declaration forms
 
@@ -7559,10 +7552,6 @@ believing any side condition.**
   has `slice_slice` and `slice_length` **unprefixed** (they carry `SMTPat`);
   grepping `^val lemma_slice` returns a false negative.  Grep for the *concept*.
 
-| what | where |
-|---|---|
-| `step_gen` + slice peel, proved | `codec-strict-isomorphism/probe-f42/DIGITS_PEEL.fst` |
-| the 40-probe record | same change, `research.md` F47–F52 |
 
 ## 103. `forall_intro` does NOT discharge a `requires` clause — let SMT prove the `forall` instead
 
@@ -7642,10 +7631,6 @@ above), and **a failure needs a mechanism before it is a finding** — the
 distinguishing datum was that a *requires-free* lemma inside the same
 `forall_intro` verified.
 
-| what | where |
-|---|---|
-| the proof | `codec-strict-isomorphism/probe-f42/VARINT_GOOD.fst` |
-| the record | same change, `research.md` F53 |
 
 ---
 
@@ -7740,11 +7725,6 @@ A grep-based no-admit gate is the only thing that distinguishes this.  Never
 read "All verification conditions discharged" as "proved" — read the
 no-admit check.
 
-| what | where |
-|---|---|
-| the refutation of the composition | `codec-strict-isomorphism/probe-f42/VARINT_GOOD_APPEND.fst` |
-| the windowed repair | same change, `probe-f42/VARINT_LAWFWD.fst` |
-| the record | same change, `research.md` F54 |
 
 ---
 
@@ -7800,7 +7780,7 @@ Fix the roundtrip lemma's conclusion to `Seq.length (seq_of_list …)` at the
 
 ### Two cheap facts that are NOT automatic
 
-- `Seq.append s Seq.empty == s` — needs `lemma_eq_intro` (F47 measured this;
+- `Seq.append s Seq.empty == s` — needs `lemma_eq_intro` (measured;
   third independent confirmation).
 - `U8.vu_inv` needs a `uint_t`-typed argument and `byte` is an abbreviation it
   does not unfold: write `U8.vu_inv (k <: FStar.UInt.uint_t 8)`.
@@ -7818,10 +7798,6 @@ Measured: `lemma_rt_general`'s call was removable, but neutralising its
 conclusion failed the law.  Both tests are needed; conflating them lets a
 tautology-looking step ship.
 
-| what | where |
-|---|---|
-| the finished law | `codec-strict-isomorphism/probe-f42/VARINT_LAWFWD.fst` |
-| the record | same change, `research.md` F55 |
 
 ---
 
@@ -7890,10 +7866,6 @@ runs out.
   `i < |s|`, the definition's own `Seq.index s i` has no refinement and the
   lemma cannot even be *stated*.
 
-| what | where |
-|---|---|
-| the two peels + the law | `codec-strict-isomorphism/probe-f42/DIGITS_LAWFWD.fst` |
-| the record | same change, `research.md` F56 |
 
 ---
 
@@ -7957,10 +7929,6 @@ every time once the statement said the right thing.
   call* cannot be *stated* with the wrapper's conclusion substituted, it is a
   statement problem before it is a proof problem.
 
-| what | where |
-|---|---|
-| the green core (`lemma_acc_lower`) and the stalled wrapper | `codec-strict-isomorphism` `probe-f42/VARINT_CANON.fst` |
-| the record | same change, `research.md` F60 |
 
 ### Follow-up (2026-11-17): absolute indices are necessary, NOT sufficient
 
@@ -7993,9 +7961,6 @@ frames' terms denote the same thing by an APPLICATION the solver can see, or
 only by a lemma it will not rewrite?  (c) is not fixable by more statements;
 it needs a substitution (state the fact at one end and transport, §93 route 1).
 
-| what | where |
-|---|---|
-| the sharpened case (five shapes, one surviving node) | `codec-strict-isomorphism` `research.md` **F81** |
 
 ## 108. A `requires` you add to make a wrapper close can BE the counterexample's description
 
@@ -8055,10 +8020,6 @@ a string with no bytes.
 - Corollary for sweeps: a canonicality sweep must include **the empty input and
   the single-element input**, not only malformed spellings.
 
-| what | where |
-|---|---|
-| the false law, proved false on both decoders | `codec-strict-isomorphism` `research.md` F61 §3 |
-| the conditional-but-green assembly | `probe-f42/DIGITS_CANON.fst`, `lemma_digits_law_bwd` |
 
 ## 109. Two small measured facts: re-declaring `seq_of_list`, and `match` under a known scrutinee
 
@@ -8084,7 +8045,7 @@ measured quartet, all with `i < length ds` in scope and the goal
 | local + `lemma_len_seq_of_list` called at the use site | ✅ |
 | the same length supplied as an explicit hypothesis | ✅ |
 
-Three modules in `codec-strict-isomorphism/probe-f42/` carry a
+Three modules in the probes: ` carry a
 `lemma_len_seq_of_list` purely because of row 1.  **Restating the refinement
 deletes the lemma.**  Row 3 also explains why `Seq.lemma_len_append` alone is
 sometimes not enough: it gives the append's length, but the *operand* lengths
@@ -8156,7 +8117,7 @@ foregone conclusion.
 
 - **Grep the spec (and the README's `[D*]`/`[S*]`/`[W*]` table) before framing
   a decision.**  In this repo the requirement names are stable
-  (`REQ-ISO-*`), so this is one `grep`.
+ (`the requirement`), so this is one `grep`.
 - If the spec is genuinely silent, then decide — and **say which requirement
   you are reading it into**, so the next session inherits a reason rather than
   a ruling.
@@ -8164,10 +8125,6 @@ foregone conclusion.
   application**, not a fresh argument.  A re-argued settled question reads as
   open and will be reopened.
 
-| what | where |
-|---|---|
-| the framing error and its correction | `codec-strict-isomorphism` `research.md` F61 §6 (superseded) and **F62 §1** |
-| the requirement that decided it | same change, `specs/codec/spec.md`, `REQ-ISO-CANONICAL` |
 
 ## 111. A lemma can be TRUE only BECAUSE the defect is there — so fixing the defect falsifies a lemma two files away
 
@@ -8275,17 +8232,11 @@ is.
   *statement* look like a drifted *proof*, and sends you rewriting tactics for
   a defect that no tactic can fix.
 
-A fifth, from §110's family: when a task turns out larger than its decision
-record predicted, **update the task list with a new sub-task** (here `T1.7f.1a`
-inserted *before* `T1.7f.1`) rather than broadening the existing one.  The
+A fifth, from §110's family: when a task turns out larger than its record predicted, **split it into a
+new sub-task** (inserted *before* the original) rather than broadening the
+existing one.  The
 order of the sub-tasks is the finding.
 
-| what | where |
-|---|---|
-| the falsified lemma and its two-line countercase | `codec-strict-isomorphism` `research.md` **F63 §3** |
-| the four failed shapes, and the two next steps | same, F63 §4–§5 |
-| the defect the lemma had been resting on | same, F61 §3 / §108 |
-| the resulting task order (`T1.7f.1a` before `T1.7f.1`) | same change, `tasks.md`, T1.7f |
 
 ## 112. A guard that READS AN INDEX makes every same-depth restatement false — the survivor is the one that does not identity the two sides
 
@@ -8412,12 +8363,6 @@ The generalisation, and the thing to test *before* writing a restatement:
 > whose hypothesis the *consumer* can actually supply, and check the consumer's
 > `decreases` argument for whether it reaches the countercase's value.
 
-| what | where |
-|---|---|
-| three shapes, verdicts, and the (mis-stated) index lemma | `codec-strict-isomorphism` `research.md` **F64** |
-| the correction: the bridge existed; the real blocker is a run-`forall` | same, **F65** |
-| the consumer with the lemma deleted; the `k = 0` refutation; budget-not-index | same, **F66** |
-| the fix that made the guard index-reading | same, F63 §1; §111 |
 
 ## 113. A decoder that reports its CURSOR is not reporting a COUNT — cross-index count linkage is false at every stop
 
@@ -8493,11 +8438,6 @@ same obstruction.
   predicted, which is what made the statement's falsity visible.  "The obstacle
   is the tool's rewrite plumbing" was wrong for the fourth session running.
 
-| what | where |
-|---|---|
-| the refutation, symbolic, 0 admit | `codec-strict-isomorphism` `probe-f42/STEPCNT_FALSE.fst` |
-| the record, incl. the value half that *is* true | same change, `research.md` **F68** |
-| the superseded form | same, **F67** (banner); §112's table |
 
 ## 114. A session that starts from a summary will reconstruct the GOAL as a new one — grep the decision record for the goal's own words
 
@@ -8543,7 +8483,7 @@ like **de-scoped**.
 
 - **Before framing anything as a change of direction, grep the decision record
   for the goal's own words.**  In this repo the goal has a name
-  (`REQ-ISO-GOAL`), so it is one grep.  If it appears in the basis of a
+ (`the requirement`), so it is one grep. If it appears in the basis of a
   decision, it is not new.
 - **Distinguish a scheduling fact from a goal conflict.**  "This is not being
   worked on while X is" is a fact about effort.  "This contradicts what we
@@ -8558,19 +8498,14 @@ like **de-scoped**.
   ledger means 'not yet done', never 'no longer wanted'"*.
 - Corollary: keep session-state files (AGENTS.md and the like) **thin** —
   pointers, conventions, commands.  Narrative state belongs in the change's
-  `research.md`, which is versioned with the evidence.  When a header grows to
+  the project's own versioned findings record.  When a header grows to
   hundreds of lines of findings, it has become a second, unverified source of
   truth.
 
-| what | where |
-|---|---|
-| the failure and its correction | `codec-strict-isomorphism` `research.md` **F69** |
-| the goal, now named once | that change's `specs/codec/spec.md`, **`REQ-ISO-GOAL`**; and `openspec/specs/codec/spec.md` "The delivery criterion" |
-| the thin-pointer rewrite of the session guide | `xeno` `AGENTS.md` (916 → 143 lines) |
 
 ## 115. A lemma you keep PATCHING was stated about the wrong object — generalize the CONSUMER, and the lemma stops being needed
 
-Verified 2026-11-09 (`fstar-codec` `5d4b7d6`).  The cheapest fix for a lemma
+Verified 2026-11-09. The cheapest fix for a lemma
 that survives five sessions of restatement is often to **delete it**.
 
 ### The one sentence
@@ -8632,8 +8567,8 @@ premise; `1 ≠ 5`).
 
 ## 116. Z3 5.3.x silently stops deriving facts 4.13.3 gave for free — and misreports it as a timeout
 
-Verified 2026-11-16 on F* latest (Z3 5.3.0), moving `fstar`, `fstar-image`, and
-`fstar-codec` from Z3 4.13.3 to Z3 5.3.0 (F* made it the default in
+Verified 2026-11-16 on F* latest (Z3 5.3.0), moving `fstar`, the package, and
+a project from Z3 4.13.3 to Z3 5.3.0 (F* made it the default in
 `v2026.10.25`).  Four proofs that had been green for months broke.  All four
 were **toolchain** failures, not statement errors, and all four were fixed by
 naming the missing fact — none by raising a limit.
@@ -8652,7 +8587,7 @@ The second message is **routinely false**.  Two measured disproofs:
 | case | what "increase the rlimit" did |
 |---|---|
 | `Pulse.Lib.PriorityQueue` `sift_down` | `--z3rlimit_factor 4 → 16`: identical failure, identical goal |
-| `Data.Image.QRCode.GF256` `lemma_reduce_step_xor` | `--z3rlimit 240 → 1200`: **hung** (Z3 100 % CPU, 25+ min), never passed |
+| `a GF(256) module` `lemma_reduce_step_xor` | `--z3rlimit 240 → 1200`: **hung** (Z3 100 % CPU, 25+ min), never passed |
 
 So: **do not treat "timed out" as evidence about budget.**
 
@@ -8748,8 +8683,8 @@ reflexive", suspect the name before the arithmetic.
 
 ## 117. The local-vs-stdlib `seq_of_list` trade is REAL and cuts both ways — do not cite §109 to settle it
 
-Measured 2026-11-19 while porting `bytes` into `fstar-codec` (the finding is
-`codec-strict-isomorphism` F91).  It **qualifies §109(a)** and the
+Measured 2026-11-19 while porting a byte-sequence type into a package.  It
+**qualifies §109(a)** and the
 two-constants note at the end of §116.  Read all three before touching a
 `seq_of_list` proof.
 
@@ -8804,12 +8739,12 @@ equality once — the recipe at the end of §116 — and base **only the inducti
 lemma** on the local one:
 
 ```fstar
-let rec seq_of_list_v (l: list byte) : Tot byte_seq = ...      (* local *)
+let rec the local seq_of_list (l: list byte) : Tot byte_seq = ...      (* local *)
 let lemma_seq_of_list_v_eq (l: list byte) : Lemma              (* bridge, once *)
-  (ensures Seq.seq_of_list l == seq_of_list_v l) (decreases l) = ...
+  (ensures Seq.seq_of_list l == the local seq_of_list l) (decreases l) = ...
 ```
 
-This is route 1 in `codec-strict-isomorphism`'s T4.12.
+This is the first of two routes tried for that combinator.
 
 ### Rule
 
@@ -8819,10 +8754,10 @@ the proof, list every function the spike defines **locally** that `src/`
 imports, and check whether the failing goal mentions one.  §109(a) and §116's
 cousin both concern the same name — and both can be read backwards.
 
-> **⚠ SUPERSEDED IN PART (2026-11-21, F96 — see §120).**  The "portable fix"
-> above was recommended for `fstar-codec`'s `bytes` and **does not work there**:
-> the bridge `seq_of_list_v l == Seq.seq_of_list l` is unprovable from outside
-> `FStar.Seq.Base` (`spike-bytes-v2-route1-bridge.fst` ⛔), so "prove the
+> **⚠ SUPERSEDED IN PART (2026-11-21 — see §120).**  The "portable fix"
+> above was recommended for the package's `bytes` and **does not work there**:
+> the bridge `the local seq_of_list l == Seq.seq_of_list l` is unprovable from outside
+> `FStar.Seq.Base` (the probe ⛔), so "prove the
 > equality once" costs an `assume`.  `bytes` was instead done by a
 > **different construction** that never mentions `seq_of_list` at all.  Read
 > §120 before starting a local-definition port: the cheapest fix is often not
@@ -8830,8 +8765,8 @@ cousin both concern the same name — and both can be read backwards.
 
 ## 118. A decoder with an `if` chain in its body will not unfold — state the success BRANCH as a lemma
 
-Measured 2026-11-19 in `fstar-codec` (`text_v`, finding F90 in
-`codec-strict-isomorphism`).  Cost: one extra lemma per conditional decoder.
+Measured 2026-11-19 on a conditional text decoder.  Cost: one extra lemma per
+conditional decoder.
 This is the *forward* direction of §102 (§102 says SMT proves the unfolded
 equation but will not derive it from the call) and the sibling of §109(b)
 (a `match` under a constrained scrutinee stays opaque).
@@ -8841,7 +8776,7 @@ equation but will not derive it from the call) and the sibling of §109(b)
 A decoder written as a chain of guards
 
 ```fstar
-let text_dec_v (expected input: byte_seq) : Tot (option (unit & remainder input)) =
+let the text decoder (expected input: byte_seq) : Tot (option (unit & remainder input)) =
   let n = Seq.length expected in
   if Seq.length input < n then None
   else if Seq.eq (Seq.slice input 0 n) expected
@@ -8853,7 +8788,7 @@ and the law stated the obvious way
 
 ```fstar
 let lemma_text_v_fwd (e r: byte_seq) : Lemma
-  (ensures text_dec_v e (Seq.append e r) = Some ((), r))
+  (ensures the text decoder e (Seq.append e r) = Some ((), r))
   = Seq.lemma_len_append e r;
     lemma_slice_append_prefix e r;
     Seq.lemma_eq_intro (Seq.slice (Seq.append e r) (Seq.length e)
@@ -8873,7 +8808,7 @@ exactly the guards, and call it:
 let lemma_text_v_ok (expected input: byte_seq) : Lemma
   (requires Seq.length input >= Seq.length expected /\
             Seq.eq (Seq.slice input 0 (Seq.length expected)) expected)
-  (ensures text_dec_v expected input
+  (ensures the text decoder expected input
              = Some ((), Seq.slice input (Seq.length expected) (Seq.length input)))
   = ()
 ```
@@ -8899,7 +8834,7 @@ goal that already contains the decoder applied to concrete-looking arguments.
 
 ## 119. A law that must quantify over `enc`'s image, not a side condition — move the value guard INTO `enc`
 
-Measured 2026-11-21 in `fstar-codec` (`codec-strict-isomorphism` F94/F95).
+Measured 2026-11-21.
 This is the **constructive** counterpart to §92 (a value-dependent prop cannot
 be a record field) and to §91 (a "control" that never exercises the hypothesis).
 Cost: one guard per decoder that has a precondition, and one length/shape lemma
@@ -8924,7 +8859,7 @@ the decoder applies the check to a value `enc` was allowed to produce freely.
 
 1. **Put the check back in the law** — `requires wfcv x = true /\ enc x = Some e
    /\ ...`.  This is what the old conditional record did.  It works for a leaf
-   but a **composite cannot spend its own `wfcv`**: `product_v.wfcv (fst x)` is
+   but a **composite cannot spend its own `wfcv`**: `a product combinator.wfcv (fst x)` is
    a record-field projection of a value the `requires` is checked *before*, and
    a recursive codec's `wfcv` field is opaque to SMT (no mutual `Lemma` can pin
    it — `Error 133`).  This is why the conditional ABI could not carry `bytes`.
@@ -8947,7 +8882,7 @@ enc = (fun vs -> if List.length vs = m then count_enc c vs else None)   (* count
 ```
 
 Then `law_fwd` is true from `enc x = Some e` alone.  **Three independent
-instances in one migration** (`satisfy_v`, `pure_v`, `count_v`) — it is the
+instances in one migration** (`a predicate leaf`, `a pure/constant codec`, `a count combinator`) — it is the
 defining discipline, not a one-off.  It also matches `enc : a -> option byte_seq`
 having been made partial by type (§92's `[W3]`).
 
@@ -8958,15 +8893,15 @@ having been made partial by type (§92's `[W3]`).
 "a decode of exactly `m` returns a length-`m` list":
 
 ```fstar
-let rec lemma_count_dec_v_len (c) (m) (s) (vs) (r)
-  : Lemma (requires count_dec_v c m s = Some (vs, r))
+let rec a length lemma (c) (m) (s) (vs) (r)
+  : Lemma (requires the count decoder c m s = Some (vs, r))
           (ensures List.length vs = m) (decreases m) = ...
 ```
 
 One such length/shape lemma per guarded `enc`, and then `law_bwd` is the usual
-witness (the consumed prefix), which is `encf` again.  Measured: `count_v`
-0 admit with `lemma_count_dec_v_len`; `product_v`/`sum_v`/`map_v`/`label_v`
-need **no** guard at all (`map_v` supplies its retract as the `iso`'s own law,
+witness (the consumed prefix), which is `encf` again.  Measured: `a count combinator`
+0 admit with `a length lemma`; `a product combinator`/`a sum combinator`/`a map combinator`/`a label combinator`
+need **no** guard at all (`a map combinator` supplies its retract as the `iso`'s own law,
 `[W5]` closed).
 
 ### Rule
@@ -8980,9 +8915,8 @@ conditions for facts about the *remainder/prefix* that no `enc` can carry
 
 ## 120. A spike proof that will not port: first ask whether a DIFFERENT construction avoids the local definition entirely
 
-Measured 2026-11-21 in `fstar-codec` (`bytes_v`, finding F96 in
-`codec-strict-isomorphism`; complements §117 and is the resolution of §117's
-own remedy).  Cost of ignoring this: two dead routes, ~13 spike modules and
+Measured 2026-11-21 on a `many`-style fixed-byte codec; complements §117 and
+is the resolution of §117's own remedy.  Cost of ignoring this: two dead routes, ~13 spike modules and
 two sessions (§117's local-definition port, and §117's route 1 as a *bridge*).
 
 ### What happened
@@ -8990,27 +8924,27 @@ two sessions (§117's local-definition port, and §117's route 1 as a *bridge*).
 `bytes`'s spike proof could not port because its backward lemma rested on a
 local `seq_of_list` (§117).  §117's remedy — port the local function, prove it
 equal to the stdlib's — was tried and **failed on its own terms**: the bridge
-lemma `seq_of_list_v l == Seq.seq_of_list l` is not provable from outside
+lemma `the local seq_of_list l == Seq.seq_of_list l` is not provable from outside
 `FStar.Seq.Base`, so "one equality lemma" is really one `assume`:
 
 ```fstar
-(* spike-bytes-v2-route1-bridge.fst  ->  Error 19 on the base case *)
+(* a probe  ->  Error 19 on the base case *)
 let lemma_seq_of_list_v_eq (l: list byte) : Lemma
-  (ensures Seq.seq_of_list l == seq_of_list_v l) = ...
+  (ensures Seq.seq_of_list l == the local seq_of_list l) = ...
 ```
 
 The fix was structural, not local: build the combinator **the way the paper
 builds it**, which turns out never to mention `seq_of_list`:
 
 ```fstar
-let rec bytes_v (bs: list byte) : Tot (codec_v2 unit) (decreases bs) =
+let rec a byte-list combinator (bs: list byte) : Tot (a codec record unit) (decreases bs) =
   match bs with
-  | [] -> pure_v ()
-  | b :: tl -> (* product_v (byte_val_v b) (bytes_v tl), pair collapsed *) ...
+  | [] -> a pure/constant codec ()
+  | b :: tl -> (* a product combinator (a byte-value leaf b) (a byte-list combinator tl), pair collapsed *) ...
 ```
 
 It verified **first try, 0 admit, with no new lemma** — the value handed to
-`product_v` is `((), ())` on both sides, so both laws are `product_v`'s own
+`a product combinator` is `((), ())` on both sides, so both laws are `a product combinator`'s own
 fields applied at that pair (`unit` has one inhabitant).
 
 ### The rule
@@ -9032,15 +8966,15 @@ bridge caveat above).
 
 ### Corollary — a first-try port is a signal, not a formality
 
-`bytes_v` verifying first try is exactly what a correct *construction* looks
+`a byte-list combinator` verifying first try is exactly what a correct *construction* looks
 like on a settled ABI.  If a transcription fights (§117/§118 style, six probes
 of bisection), suspect the construction or the route, in that order, before
 suspecting the solver's budget.
 
 ## 121. A "facet" of a combinator algebra: classify it (derivation / lens / definition) BEFORE porting — and check whether its fold is a bijection
 
-Measured 2026-11-21 in `fstar-codec` (T4.2b's six facets, finding F98 in
-`codec-strict-isomorphism`).  Cost of ignoring this: a plan that says "each
+Measured 2026-11-21 over six structural facets of one combinator algebra.
+Cost of ignoring this: a plan that says "each
 facet is one `map`-with-`iso` step" is wrong for five of six, and one facet is
 then found *unprovable* after the transcription has been started.
 
@@ -9075,7 +9009,7 @@ Before porting a derived combinator, ask in this order:
 
    - `either a unit -> option a` (`Inl x <-> Some x`, `Inr () <-> None`) — a
      bijection, so the `iso` exists and `map` applies: **provable**.
-   - `either a a -> a` — no inverse: whichever way it collapses, one of
+   - `either a -> a` — no inverse: whichever way it collapses, one of
      `iso_fg`/`iso_gf` is false on the other injective side.  So it is **not**
      a `map` step, and writing it directly fails too (below).
 
@@ -9134,13 +9068,13 @@ constrained scrutinee stays opaque.)
 
 ### Also measured here — two more instances of §118
 
-The `text_v` tax recurred twice in one module, in shapes §118 does not name:
+The `the text codec` tax recurred twice in one module, in shapes §118 does not name:
 
 - a decoder that matches on a **tuple pattern** (`Some (Inr (), r)`) does not
   unfold; collapse it to a single outer match and an inner match on the
   payload.
-- a decoder whose scrutinee is a **refolded record** (`sum_dec c (pure_v ()) s`
-  where `pure_v ()` is rebuilt) does not unfold; take the decoder's *result*
+- a decoder whose scrutinee is a **refolded record** (`sum_dec c (a pure/constant codec ()) s`
+  where `a pure/constant codec ()` is rebuilt) does not unfold; take the decoder's *result*
   as a hypothesis.
 
 
@@ -9148,8 +9082,7 @@ The `text_v` tax recurred twice in one module, in shapes §118 does not name:
 
 ## 122. A proof that will not close may have a FALSE statement — refute the premise before strengthening the proof; and a `prop` naming a fact is opaque to SMT
 
-Measured 2026-11-21 in `fstar-codec` (finding F101 in
-`codec-strict-isomorphism`).  Cost of missing it: a full session spent
+Measured 2026-11-21.  Cost of missing it: a full session spent
 strengthening a proof of a statement that is not a theorem.
 
 ### The shape of the failure
@@ -9218,90 +9151,81 @@ deliveries:
 | a **`squash` argument** | ✅ |
 
 So a `prop`-valued helper that names a fact is useless at a hypothesis.
-**`squash` it** (this is also why `iso`'s inverse laws in `codec_v2` are
+**`squash` it** (this is also why `iso`'s inverse laws in `a codec record` are
 consumed as `squash`-ed parameters, §92) or write the fact inline.  It follows
 that a combinator taking such a fact should take `pf: squash (P c1 c2 …)` in
 its signature — the parameter discipline and the SMT discipline agree.
 
-| what | where |
-|---|---|
-| the decision and the model | `codec-strict-isomorphism/research.md` F101 |
-| the proving module (0 admit, no rlimit) | `codec-strict-isomorphism/spike-f100-choice-shape.fst` |
-| the record | same change, `research.md` F101 |
 
 ---
 
-## 123. A form that fails is not diagnosed until ONE thing varies — and golden-byte tests meet taxes the proofs never did
+## 123. A failing form is not diagnosed until ONE thing varies — a differential that changed two things proves nothing
 
-Measured 2026-11-21 in `fstar-codec` (`test/Data.Codec.Test.CodecV2.fst`,
-finding G8 in `codec-paper-fidelity`).  Written up because **two of this
-finding's own claims were wrong before they reached this file**, which is the
-point of the entry.
+Measured 2026-11-21.
 
-### Part 1 — the skill: a differential that varies two things is not a differential
+### The error
 
-The task: write literal-byte tests for a combinator tier.  Two forms were
-tried for the same fact:
+A goal failed.  A syntactic rewrite (binding a term to a `let` first) made it
+pass, so "this shape must be let-bound" was recorded — **and it was false.**
+The rewrite was not the cause: the two formulas differed in **two** ways at
+once, the binding *and* a missing bridge lemma.  Supplying the bridge made
+**both** forms pass, so the binding had never been load-bearing.
 
-```fstar
-let b2 : codec_v2 unit = bytes_v [0xDEuy; 0xADuy]
+    (* A and B differ in TWO ways.  A-vs-B is not a differential. *)
+    let form_a () : Lemma (g (f x) == expected) = ()             (* fails *)
+    let form_b () : Lemma (let y = f x in g y == expected) = ()  (* fails *)
+    (* pre-supplying the bridge makes BOTH pass -> `let` was incidental *)
 
-(* A: LET-BOUND — verifies *)
-let form_let () : Lemma
-  (b2.enc () == Some (Seq.append (Seq.create 1 0xDEuy) (Seq.create 1 0xADuy))) = ()
+### The rule
 
-(* B: INLINE — FAILS, Error 19 *)
-let form_inline () : Lemma
-  ((bytes_v [0xDEuy; 0xADuy]).enc () ==
-     Some (Seq.append (Seq.create 1 0xDEuy) (Seq.create 1 0xADuy))) = ()
-```
+**When a form fails and you already believe you know why, change that one
+thing and re-run the form that was PASSING too.**
 
-The first draft concluded "the record is opaque inline, so the caller must
-let-bind it" — **and over-generalised it to every combinator.**  Re-running the
-same pair on `product_v` showed the generalisation false: `product_v`'s inline
-`.enc` reduces fine.  The real rule is narrow:
+- If the previously-passing form now passes *through the stated cause*, the
+  diagnosis is supported.
+- If a single fix makes **both** forms pass, the forms were never
+  discriminating — you varied two things.
+- A fix that makes only the form you predicted pass is **not** evidence; it is
+  the observation you started from.
 
-> **A `rec` combinator that RETURNS a record (`bytes_v`) does not reduce its
-> `.enc` in the application; a non-recursive one (`product_v`, `sum_v`,
-> `optional_v`) does.**  Let-bind the recursive one.  Both forms were then
-> re-run side by side to confirm.
+This is §122's discipline applied to *mechanism* rather than to *statements*:
+§122 says refute the statement before strengthening the proof; this says fix
+the differential before recording the cause.
 
-The reason the first differential misled: the failing case differed from the
-passing one in **two** ways — the let-binding *and* a missing `seq_of_list`
-bridge.  Fixing the binding alone did not make both pass; adding the bridge
-made both pass.  A one-line fix that makes both forms pass is evidence; a fix
-that makes only the one you expected pass is not.
+### Making the differential single-variable
 
-**The rule:** when a form fails and you already think you know why, change that
-one thing and re-run **the passing form too**.  If the passing form does not
-also pass through the stated cause, the diagnosis is unfinished.
+1. **Hold the vocabulary constant.**  Both forms must spell the expected value
+   identically.  `Some e` versus a concrete seq literal is a second variable
+   hiding in plain sight.
+2. **Pre-supply every bridge lemma to both forms** before comparing.  If both
+   pass at that point, there is no mechanism to explain.
+3. **Vary the one thing and watch the passing form**, not just the failing one.
+4. If a mechanism survives, **state it in the narrowest class measured.**  "A
+   `rec` function that returns a record does not reduce its field on
+   application, so bind it first" is a claim about that shape — not about
+   "expressions", which is the wider claim that turned out false.
 
-### Part 2 — the subject: golden-byte tests meet taxes the law proofs never met
+### Companion: testing a verified tier meets taxes the proofs never met
 
-The tier's laws were fully proved, 0 admit, and **no instance had ever been
-applied to a concrete value** (`grep -rc '_v\b' test/*.fst` → 0 in five
-modules).  Writing those tests found four things the proofs never touched:
+A tier whose laws are fully proved, 0 admit, can still have **no instance
+applied to a concrete value**.  Laws constrain the *pair* of functions; a wrong
+encoder with a matching wrong decoder satisfies them both.  "Both laws, 0
+admits" is a claim about the type-checker, and the type-checker does not look
+at the output format.
+
+Writing concrete-output tests for such a tier meets its own, independent set:
 
 | what | cure |
 |---|---|
-| `append e Seq.empty` is **not** `e` to SMT (every fold ends in an empty tail) | `Seq.append_empty_r` |
-| a `rec` record-returning combinator's `.enc` will not reduce applied inline | `let c = bytes_v bs` first |
-| a decoder's `if`-chain does not unfold in a **test** either | call `law_fwd`, not the definition |
-| `seq_of_list` lives in `FStar.Seq.Base`; `open FStar.Seq` re-exports it | `open FStar.Seq` |
+| `Seq.append e Seq.empty` is **not** `e` to SMT (folds end in an empty tail) | `Seq.append_empty_r` |
+| a `rec` function returning a record will not reduce its field applied inline | bind it to a `let` first |
+| a conditional decoder's `if`-chain does not unfold in a *test* either | call the proved law, not the definition |
+| a seq-literal helper lives in `FStar.Seq.Base` | `open FStar.Seq`, not `FStar.Seq.Properties` |
+| a decode through two nested match ladders with a non-empty remainder does not close | not an rlimit problem — add a projection lemma; do **not** raise `--z3rlimit` (§2) |
 
-And one honest negative: a decode assertion through two nested product
-decoders **with a non-empty remainder** does not close, and `--z3rlimit 300`
-changed nothing (the §2 misleading-rlimit signal — do not keep the raise).  The
-cure is a projection lemma in the library, not a bigger budget.
+### Why this earns an entry
 
-**The lesson for a tier claimed "done" on proof counts:** a law constrains the
-*pair* `(enc, dec)`.  A wrong `enc` with a matching wrong `dec` satisfies it.
-"Both laws, 0 admits" is a claim about the type-checker, and the type-checker
-does not look at byte formats.  Golden-byte tests are the missing half, and
-they meet a different, independent set of SMT taxes.
-
-| what | where |
-|---|---|
-| the test module (12 modules green, 0 admit) | `fstar-codec/test/Data.Codec.Test.CodecV2.fst` |
-| the retracted claims, kept as the record | `codec-paper-fidelity/research.md` G8 |
-| why it was the entry point | same change, `research.md` G6 |
+A wrong *reason* on a right *verdict* is the most expensive skill error: the
+next session reads a confident sentence with a plausible mechanism,
+generalises it, and either works around a non-problem or "fixes" correct code.
+Recorded because it happened while writing this file, not in some far module.

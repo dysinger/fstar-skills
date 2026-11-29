@@ -68,6 +68,37 @@ pick up changes — no re-copying.
 The files are plain Markdown, so they also read standalone: each `SKILL.md` is
 a self-contained reference with cross-links to the others.
 
+## Contributing: this repo is public
+
+These skills are written to be reusable by anyone.  They must therefore teach
+F* **without** naming any private project, package, module namespace, change
+directory, finding id, task id, or commit hash from the author's own work.
+
+Before committing, run:
+
+```bash
+./check-no-project-identifiers.sh      # exit 0 = clean
+```
+
+It fails on a private package/repo name, a private module namespace, a
+requirement id, a spike/probe filename, an internal finding/task id, or a
+commit hash in backticks.  It is deliberately mechanical: the same class of
+detail has leaked into this repo more than once, and a checklist that lives in
+memory does not hold.
+
+When a lesson comes from a real project, record the **lesson** with a neutral
+example.  Keep the provenance (the commit, the change directory, the finding
+number) in that project's own repository, which is where it can be verified.
+
+| instead of | write |
+|---|---|
+| `Data.Codec.Types` | the core module |
+| `fstar-codec` | the package |
+| `(verified \`a2460f1\`)` | (verified) |
+| `REQ-ISO-GOAL` | the requirement |
+| `bytes_v`, `product_v` | a byte-list combinator, a product combinator |
+
+
 ## License
 
 [CC-BY-4.0](LICENSE).  You are free to share and adapt this material with

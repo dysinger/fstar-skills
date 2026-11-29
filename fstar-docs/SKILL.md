@@ -279,7 +279,7 @@ per-site verdict table actually needs:
 
 ```python
 import re
-src = open('Data.Codec.Types.fst').read().split('\n')
+src = open('Core.Module.fst').read().split('\n')
 
 def owner(n):                      # nearest preceding top-level `let NAME`
     for i in range(n - 1, -1, -1):
@@ -334,7 +334,7 @@ literals`.  If that fails, the scan is wrong — not the file.
 
 ### A carried TOTAL is not evidence either
 
-The failure mode repeated one level up.  F29 says do not carry line numbers;
+The failure mode repeated one level up.  Never carry line numbers;
 the same session produced **four different summary totals** (30/12/16/2/1,
 27/11/14/1/0, 26/11/14/0/1, 27/11/14/0/1) from the *same* table, each by a
 different reading, none by recomputing from source.  The tell that a total is
@@ -381,7 +381,7 @@ module **verifies green with most of its definitions gone**.
 
 This bit during a mechanical move: a section header written as
 `(** Character predicates *` hid ~100 lines — `is_upper` through `digit_byte`.
-`make check` was green.  The tell was that `include Data.Codec.Text` appeared
+`make check` was green. The tell was that `include the split module` appeared
 not to re-export, and only three symbols were reachable — so the "include
 doesn't work" hypothesis was wrong and the file was truncated.
 
@@ -404,7 +404,7 @@ for path in sys.argv[1:]:
 PY
 
 # and check the module actually exports what you think
-grep -cE '^(let |let rec |type )' src/Data.Codec.Text.fst   # expect the full count
+grep -cE '^(let |let rec |type )' src/Split.Module.fst   # expect the full count
 ```
 
 **Meta-lesson:** after a mechanical move, count the definitions.  "It

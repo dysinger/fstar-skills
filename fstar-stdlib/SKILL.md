@@ -436,7 +436,7 @@ let lemma_seq_to_list_head_is_index (s: byte_seq) : Lemma
 This is the same class as `lemma_seq_to_list_of_list_append` (§11 bridge):
 `seq_to_list` only unfolds through `FStar.Seq.Base.lemma_seq_to_list_cons` /
 `FStar.Seq.Properties.append_cons` / `lemma_split`, never by SMT alone.  The
-`satisfy_many0`/`satisfy_many1` generic roundtrip (fstar-codec, 0-admit) chains
+`satisfy_many0`/`satisfy_many1` generic roundtrip (the package, 0-admit) chains
 `lemma_seq_to_list_of_list_append xs r` (prefix) with
 `lemma_seq_to_list_head_is_index r` (suffix head) so the symbolic-`f` framing
 reaches the list-level scanner `satisfy_run_scan`.

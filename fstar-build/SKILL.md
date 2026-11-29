@@ -294,10 +294,10 @@ OCaml modules must be compiled in dependency order. Compile leaf modules before 
 
 ---
 
-### Multiple Pulse/Custard leaves — one root file + `--custard_entry` transitive close (verified fstar-image 2026-10-10)
+### Multiple Pulse/Custard leaves — one root file + `--custard_entry` transitive close (verified the package 2026-10-10)
 
-A package with **multiple INDEPENDENT Pulse leaves** (e.g. `Data.Image.Pulse`,
-`Data.Image.PNG.Pulse`, `Data.Image.QRCode.Pulse` — three enum-tag dispatchers
+A package with **multiple INDEPENDENT Pulse leaves** (e.g. `the Pulse module`,
+`the Pulse module`, `the Pulse module` — three enum-tag dispatchers
 that do NOT `open`/`include` each other) cannot be extracted by listing all
 three `.fst` files in ONE `--codegen C` invocation — `fstar.exe` fails with
 **"Error 10: When using --ext fly_deps, only one file can be provided"**.  Nor can
@@ -307,11 +307,11 @@ survives and the library silently drops the others (the `cc`/`dotnet build` stil
 succeeds on the partial `Custard.c` — a **silent-empty-artifact class bug**, same
 family as the too-specific grep trap in §3).
 
-**Correct pattern (single root file + entry flags, mirroring fstar-ip):**
+**Correct pattern (single root file + entry flags, mirroring the package):**
 
 ```nix
 # verify ALL leaves first (dependency order) so their .checked land in cache
-for m in Data.Image.Pulse Data.Image.PNG.Pulse Data.Image.QRCode.Pulse; do
+for m in the Pulse module the Pulse module the Pulse module; do
   ${fstar-exe} $PULSE_INCS --already_cached … --z3rlimit 120 \
     --cache_checked_modules --cache_dir cache --odir cache src/$m.fst || exit 1
 done
@@ -319,13 +319,13 @@ done
 # the other leaves resolve from cache via --include cache.
 ${fstar-exe} $PULSE_INCS --include cache --already_cached … \
   --codegen C --custard_backend C --custard_monomorphize_types true \
-  --custard_entry Data.Image.Pulse.encode_img_fmt \
-  --custard_entry Data.Image.Pulse.decode_img_fmt \
-  --custard_entry Data.Image.PNG.Pulse.encode_png_chunk \
-  --custard_entry Data.Image.PNG.Pulse.decode_png_chunk \
-  --custard_entry Data.Image.QRCode.Pulse.encode_qr_mode \
-  --custard_entry Data.Image.QRCode.Pulse.decode_qr_mode \
-  --odir $out src/Data.Image.Pulse.fst || exit 1
+  --custard_entry the Pulse encodeer \
+  --custard_entry the Pulse decodeer \
+  --custard_entry the Pulse encodeer \
+  --custard_entry the Pulse decodeer \
+  --custard_entry the Pulse encodeer \
+  --custard_entry the Pulse decodeer \
+  --odir $out src/the Pulse module.fst || exit 1
 ```
 
 `--custard_entry M.f` pulls in the TRANSITIVE closure of `M` from the
@@ -334,17 +334,17 @@ into one `Custard.c`.  The `#.checked`/`#.native`/`#.fsharp`/`#.ocaml` targets a
 use this single-root form.
 
 **OCaml `dune` module list must NOT include the Pulse leaves.**  Custard folds
-all leaves into ONE `Custard` module (no per-leaf `Data_Image_Pulse.ml`), so:
+all leaves into ONE `Custard` module (no per-leaf `Pkg_Leaf_Pulse.ml`), so:
 
 ```nix
 ocaml-modules =
   (map (m: builtins.replaceStrings [ "." ] [ "_" ] m) pure-modules)  (* the --codegen OCaml leaves *)
-  ++ [ "Data_Codec_Types"; "Data_Codec" ]  (* + the codec pure spec *);
+  ++ [ "Core_Module_Types"; "Core_Module" ]  (* + the codec pure spec *);
 # and the dune `(modules … Custard)` — Custard, NOT the pulse-modules.
 ```
 
-Listing `Data_Image_Pulse`/`Data_Image_PNG_Pulse`/`Data_Image_QRCode_Pulse` in
-`modules` fails dune with **"Module Data_Image_QRCode_Pulse doesn't exist"**
+Listing `Pkg_Leaf_Pulse`/`Pkg_Other_Pulse` in
+`modules` fails dune with **"Module Pkg_Other_Pulse doesn't exist"**
 (only `Custard` is emitted).
 
 ### `make check` (dev loop) ≠ `nix build .#ocaml` — cross-module inlining is STRICTER
@@ -363,7 +363,7 @@ already carry it).
 `--codegen OCaml` with cross-module inlining fails with **"Error 317: Cross-module
 inlining expects all modules to be checked first"** if the `pure-modules` list is
 NOT in topological order — `open`-ing a module whose `.checked` was not yet written
-(e.g. `Data.Image.QRCode.Render` listed BEFORE `Data.Image`).  `make check` may
+(e.g. `a render module` listed BEFORE `an image-format module`). `make check` may
 pass with the mis-ordered list (F* auto-resolves transitively), but `--codegen
 OCaml` is stricter.  Enumerate `pure-modules` (and `SRC_MODS` in the Makefile) in
 EXACT dependency order, leaves first.
@@ -635,7 +635,7 @@ smaller number, and "fix" the doc to the wrong value.  Full story:
 
 ### Error 2 — "mechanically anchored" is a claim, not a vibe
 
-The library had a `Data.Codec.Test.Integration` module described as binding
+The library had a `the integration test module` module described as binding
 every lemma so deletion breaks the build.  It bound **58 of 67**.  The other
 nine could be deleted with a green build — and five of those nine were
 referenced *nowhere*, i.e. dead code the coverage claim was hiding.
@@ -701,14 +701,14 @@ build red**.
 
 ### The case
 
-`fstar-codec/check-readme-parity.sh` asserts that this repo's README and
-`../lean-codec/README.md` have the **same list** of `##` headings — it diffs
+the README parity check` asserts that this repo's README and
+a sibling repo's README` have the **same list** of `##` headings — it diffs
 the two lists and fails on any difference.  That held for months.  Then
-`lean-codec` added a ninth section (`## The gate that keeps the gates honest`,
+a sibling repo added a ninth section (`## The gate that keeps the gates honest`,
 describing `Axioms.lean`/`lake build`) and this repo went red:
 
 ```
-FAIL: the eight ## headings do not match ../lean-codec/README.md in name/order
+FAIL: the eight ## headings do not match a sibling repo README.md in name/order
   -## The gate that keeps the gates honest
 ```
 
@@ -745,19 +745,14 @@ and have the check **print what it skipped**, so a genuinely missing shared
 section is still caught.  A parity check that cannot say "extra section in the
 sibling, ignored" forces reviewers to guess.
 
-**Not fixed at the time** (it needs its own change plus a mutation test, per
-§10's rule 3 that a new check must be mutation-tested).  Recorded in
-`codec-strict-isomorphism/research.md` F57 so the next session does not read
-it as a regression.
+**Not fixed at the time** — it needs its own change plus a mutation test, per
+§10's rule 3 that a new check must be mutation-tested.  Recorded here so the
+next session does not read it as a regression.
 
-| what | where |
-|---|---|
-| the check | `fstar-codec/check-readme-parity.sh` |
-| the record | `codec-strict-isomorphism/research.md` F57 |
 
 ## 13. Verifying ONE module by hand: the four flags, and the three ways it silently misleads
 
-Verified 2026-11-09 (`fstar-codec`).  Needed whenever you verify a scratch
+Verified 2026-11-09 (the package). Needed whenever you verify a scratch
 module or one file without `make check`.
 
 ### The command that works
@@ -777,7 +772,7 @@ fstar.exe --no_default_includes --include "$UIDIR" \
 
 1. **`Error 141: Interactive mode only supports a single module. Expected
    module X`** — the *filename* must equal the module name.  Spike files whose
-   names do not match (`spike-alt.fst` declaring `module AltA5`) must be **copied
+ names do not match (the probe declaring `module AltA5`) must be **copied
    into a scratch dir under the module name** first.  That is why spike runners
    carry a `file:Module` table.
 2. **`Error 317: Expected Prims to be already checked`** — you must seed
@@ -884,7 +879,7 @@ consequences:
   `ones_to_vec_lemma = ()` had to be repaired by hand; see
   [fstar-proofs §116](../fstar-proofs/SKILL.md) for the mechanism and the
   "name the fact, don't raise the limit" rule.
-- **Downstream repos break independently.** Moving `fstar-image` needed two
+- **Downstream repos break independently.** Moving the package needed two
   outer fixes (one rlimit, one 36-minute *hang* turned into <3 min by asserting
   two `%` bounds per step).
 
@@ -925,7 +920,7 @@ extractor whose C backend emits direct C11 with **no runtime glue**, and
 understands.  There is no other route to C.
 
 ```fstar
-module Data.Codec.Pulse
+module Pulse.Module
 #lang-pulse
 
 open Pulse
@@ -1006,8 +1001,8 @@ fstar.exe --codegen C \
   `--custard_entry` names a *single* root.
 
   **Export-surface gotcha (don't re-claim "N fns exported").** With
-  `--custard_entry Data.Codec.Pulse.encode_bytes --custard_entry
-  Data.Codec.Pulse.decode_bytes`, the emitted `fstar_codec.h`/C file exports
+ `--custard_entry the Pulse encoder --custard_entry
+ the Pulse decoder`, the emitted `fstar_codec.h`/C file exports
   **only those two named roots** — the individual leaf functions are **not**
   independently callable, and the roundtrip `Lemma`s are erased in any case.
   A claim like "18 API fns + 9 roundtrip lemmas exported" is **false** for a
@@ -1054,8 +1049,8 @@ the effect:
 
 The Pulse leaf's *spec* (in `ensures`/`noextract` helpers) may mention `Seq`/
 `find_candidate` (erased), but its *runtime body* must stay in `U32.t` + `A.array`
-+ Pulse primitives.  This is the reference split: `Data.Codec.Types`/
-`Data.Codec` → OCaml; `Data.Codec.Pulse` → C/OCaml/F#.
++ Pulse primitives. This is the reference split: `the core module`/
+`the facade module` → OCaml; `the Pulse module` → C/OCaml/F#.
 
 ---
 
@@ -1245,7 +1240,7 @@ let rec bytes_decode (bs: list byte) ... (decreases bs) = ... -- bare list/subte
 structural order), and return `Tot` — `: Tot (option elem) (decreases ls)`.  Do
 NOT use `Seq.length s - i` or any arithmetic in `decreases`.
 
-**REFINEMENT (verified on `Data.Image.PNG.Filter`):** the parse error fires on a
+**REFINEMENT (verified on `a filter module`):** the parse error fires on a
 *bare-variable* `n - i` only.  `decreases (length l - i)` where `length l` is a
 **function application** (`List.Tot.length l`, not a bare `n`) parses and
 verifies fine — used 4× in `lemma_sub_rt`/`lemma_up_rt`/`lemma_average_rt`/
@@ -1327,7 +1322,7 @@ pairing** — a def's block ends at its `#pop-options`, full stop.  Then reorder
    lemmas → combinators → expansion lemmas).
 3. Sort **within** each layer by topological+alphabetical order — NOT pure
    alphabetical, because F\* requires definition-before-use and lemmas form a
-   DAG (a single alphabetical lemma block is NOT feasible: `Data.Codec.Types`
+ DAG (a single alphabetical lemma block is NOT feasible: `the core module`
    has 23 lemma→lemma edges + edges to non-lemma helpers).
 4. Re-verify `make check` (0-admit) after **every** move.  F\* is the ordering
    oracle: an out-of-order reference surfaces as "not found in scope" (Error
@@ -1341,8 +1336,8 @@ that combinator.
 
 ### Splitting a module: compute the tier closure before moving anything
 
-Learned splitting `Data.Codec.Types` (4,133 lines) into core +
-`Data.Codec.Text`.  **All of the traps below produce a green build** — that is
+Learned splitting `the core module` (4,133 lines) into core +
+`the split module`. **All of the traps below produce a green build** — that is
 the whole point of this section.  (The three build-system traps —
 `make check` does not track deps, `include` ≠ `open`, unclosed `(** *` — are
 [fstar-build §10b](SKILL.md), [fstar-lang §2](../fstar-lang/SKILL.md) and
@@ -1365,7 +1360,7 @@ in core.  Discovering that *after* writing the new module is how you get a
 103-line module that does not deliver the split it advertises.
 
 Also check the extraction layer: a `#lang-pulse` module that names leaves via
-`module DC = Data.Codec.Types` pins those leaves to core, because retargeting
+`module DC = the core module` pins those leaves to core, because retargeting
 the alias is a source change and some changes freeze their downstream consumers.
 
 ### `pow2`-style helpers look like leaf material but are core vocabulary
@@ -1380,7 +1375,7 @@ cycle.
 Grep the *whole* core for each candidate, not just its nominal consumer:
 
 ```bash
-grep -cE '\bpow2\b' src/Data.Codec.Types.fst   # 23 — it is core vocabulary
+grep -cE '\bpow2\b' src/Core.Module.fst   # 23 — it is core vocabulary
 ```
 
 ---
@@ -1413,7 +1408,7 @@ file in every repo** against this checklist.
   `nixpkgs`/`flake-utils`/`treefmt-nix`/`fstar` uniform, plus per-package
   `fstar-*` dep inputs.
 - `default.nix` — deliverable set is ALWAYS `{ checked; ocaml; native; fsharp; }`;
-  `pname` drops the `fstar-` prefix; codec dep injected as `codec-src`/`codec-checked`.
+ `pname` drops the `fstar-` prefix; codec dep injected as `pkg-src`/`pkg-checked`.
 - `Makefile`, `AGENTS.md`, `API.md`, `README.md` — header/structure uniform;
   README/API content is package-specific (architecture, RFC coverage, module tables).
 - Copyright/SPDX header — `Copyright 2026 Department of Code LLC.` +
@@ -1436,26 +1431,26 @@ A repo that *depends* on an extracted library and wants its own `ocaml` target
 hits a cross-repo module-resolution trap.  The dependency's flake `ocaml`
 package **wraps** its modules into a namespace (dune `(wrapped true)` default),
 so the downstream's extracted `.ml` files — which reference the *bare* top-level
-`Data_Codec_Types` / `Data_Codec` — fail with:
+`Core_Module_Types` / `Core_Module` — fail with:
 
 ```
-File "Data_BaseN_Base32.ml", line 2: Error: Unbound module Data_Codec_Types
+File "Pkg_Base32.ml", line 2: Error: Unbound module Core_Module_Types
 ```
 
 Do **not** link the downstream into the wrapped package.  Instead, in the
 downstream's `ocaml-src` derivation, **extract the dep's pure spec
-(`Data.Codec.Types` + `Data.Codec`) locally** via `--codegen OCaml` from the
-dep's flake input, compile those `Data_Codec_Types.ml`/`Data_Codec.ml` into the
+(`the core module` + `the facade module`) locally** via `--codegen OCaml` from the
+dep's flake input, compile those `Core_Module_Types.ml`/`Core_Module.ml` into the
 downstream's own dune library (unwrapped), and drop the wrapped findlib dep:
 
 ```nix
 # in ocaml-src buildPhase, before extracting your own pure modules:
-for m in Data.Codec.Types Data.Codec; do
-  ${fstar-exe} --no_default_includes --include "$ULIB" --include ${codec-src}/src \
-    --cache_checked_modules --cache_dir cache --odir cache ${codec-src}/src/$m.fst || exit 1
-  ${fstar-exe} … --codegen OCaml --odir $out ${codec-src}/src/$m.fst || exit 1
+for m in Core.Module Facade.Module; do
+  ${fstar-exe} --no_default_includes --include "$ULIB" --include ${pkg-src}/src \
+    --cache_checked_modules --cache_dir cache --odir cache ${pkg-src}/src/$m.fst || exit 1
+  ${fstar-exe} … --codegen OCaml --odir $out ${pkg-src}/src/$m.fst || exit 1
 done
-# dune: (modules …your-modules… Data_Codec_Types Data_Codec Custard)
+# dune: (modules …your-modules… Core_Module_Types Core_Module Custard)
 #        (libraries fstar.lib)   ← NO wrapped dep
 ```
 
@@ -1473,8 +1468,8 @@ ships.
 
 ## 21. A `nix build` that sits at 0% CPU is a HANG, not a slow build — bypass it and extract directly
 
-Verified 2026-11-17 on `fstar-codec` (`v2026.11.15+lsp`, aarch64-darwin).  The
-`native` derivation re-verifies `Data.Codec.Types` from cold **inside its own
+Verified 2026-11-17 on the package (`v2026.11.15+lsp`, aarch64-darwin). The
+`native` derivation re-verifies `the core module` from cold **inside its own
 sandbox**, and that `fstar.exe` sat at **0% CPU for 15+ min** with no output —
 twice, in two separate invocations.  The same freeze reproduces when the
 derivation's verify loop is run by hand.  Per Mandate 3 the process is

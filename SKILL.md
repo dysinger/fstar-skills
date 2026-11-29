@@ -142,7 +142,7 @@ For re-exporters, use `include`.  For internal use, use `open`.
 > scope for your own later definitions.  A facade that `include`s `M` and then
 > names one of `M`'s functions gets `Error 72` — at a *downstream* module,
 > which misdiagnoses the problem.  Write `include M` **and** `open M`.
-> (Found 2026-11-01 splitting `Data.Codec.Types`; see
+> (Found 2026-11-01 splitting `the core module`; see
 > [fstar-lang §2](fstar-lang/SKILL.md).)
 Full details: [fstar-lang](fstar-lang/SKILL.md) § Module System.
 
