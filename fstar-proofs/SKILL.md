@@ -9286,3 +9286,80 @@ accept the same input" are different propositions.  The second is a fact about
 the *pair* and cannot be reconstructed from per-component facts.  Taking it as
 a parameter also makes the cost visible at every call site, which is where it
 belongs.
+
+## 125. A NEGATIVE test that fails for the wrong reason passes every check — assert WHERE it failed, not that it did
+
+Measured 2026-12.
+
+### The setup that hides the bug
+
+When a term is supposed to be **rejected by the typechecker** — an illegal
+record construction, a missing proof argument, a constraint that cannot be
+satisfied — the natural test is a module that must NOT verify:
+
+```bash
+# the usual(,) insufficient check
+if fstar.exe Try_it.fst; then echo "BUG: accepted"; else echo "good: rejected"; fi
+```
+
+This check is satisfied by **any** failure.  A typo, a missing `open`, a wrong
+arity, an unproved obligation three lines earlier — all produce "rejected", and
+all mean the experiment measured nothing.
+
+### What actually happened
+
+A module whose whole point was "the constructor cannot be applied without the
+witness" was written with `_` for the witness and two `()`-bodied law stubs
+above it.  The module indeed failed — at the **two stub laws**, which
+(`fstar-proofs` §25) cannot be discharged by `()` because their `ensures` is not
+`True`.  The illegal construction at the bottom was never reached.  The harness
+printed `FAILED` and was happy.
+
+**The failure was real; the reason was wrong; the test was worthless.**  This is
+the negative-test mirror of §123: there, a change that *seemed* to be the cause
+was not; here, a failure that *seemed* to be the subject was not.
+
+### Rule 1 — assert the LINE, not the exit code
+
+F\* reports the source position of each error.  Compare the reported line with
+the line of the construct under test:
+
+```bash
+want_line=$(grep -n 'illegal_construction' Try_it.fst | cut -d: -f1)
+got_line=$(fstar.exe Try_it.fst 2>&1 | grep -o 'Try_it\.fst([0-9]*' | head -1 | grep -o '[0-9]*$')
+[ "$got_line" = "$want_line" ] || fail "failed for the wrong reason: line $got_line"
+```
+
+Only informative if it is the FIRST error, so **everything above the subject must
+be discharged** — which is rule 2.
+
+### Rule 2 — make the negative module's context fully proved
+
+The module that must fail should fail *only* at the construct under test.  Reuse
+already-proved components (real leaves, real laws) instead of writing local
+stubs.  A stub that is itself unprovable silently becomes the first error and
+takes the test over.
+
+### Rule 3 — the negative control needs a positive twin, and one variable
+
+"Rejected" is evidence only if acceptance is reachable.  Write the same
+construction on a legal input, with the obligation supplied, and require it to
+VERIFY:
+
+| module | expectation | varies |
+|---|---|---|
+| `Accept_legal` | **VERIFIES** | obligation supplied |
+| `Refuse_illegal` | **FAILS at the subject's line** | obligation absent |
+
+Exactly one thing differs.  Without the twin, `Refuse_illegal` also "passes" if
+the constructor is unusable for any reason whatsoever.
+
+### Why this earns an entry
+
+The procedure already existed in this skill for **deletion tests** (a control
+plus a variant, with three documented traps that all fail in the *safe*
+direction).  It did not exist for **type-rejection tests**, which invert the
+polarity — and inverting it also inverts which mistakes are comfortable.  A
+deletion test that passes wrongly makes you believe a hypothesis is redundant;
+a rejection test that fails wrongly makes you believe a constraint is enforced.
+Both produce a green harness and no evidence.
