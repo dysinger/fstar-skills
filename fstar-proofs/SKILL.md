@@ -9229,3 +9229,60 @@ A wrong *reason* on a right *verdict* is the most expensive skill error: the
 next session reads a confident sentence with a plausible mechanism,
 generalises it, and either works around a non-problem or "fixes" correct code.
 Recorded because it happened while writing this file, not in some far module.
+
+## 124. SMT gets an implication's CONTRAPOSITIVE for free but NOT its CONVERSE — anything needing the converse must be handed over per value
+
+Verified 2026-11-29.
+
+### The asymmetry, in the smallest form
+
+    let g (c: int -> Tot bool) (h: int -> Tot (option int)) (x: int) : Lemma
+      (requires forall (y: int). c y = true ==> Some? (h y))
+      (ensures  c x = true ==> Some? (h x))
+      = ()                                                        (* VERIFIES *)
+
+    let h1' (c: int -> Tot bool) (h: int -> Tot (option int)) (x: int) : Lemma
+      (requires forall (y: int). c y = true ==> Some? (h y))
+      (ensures  Some? (h x) ==> c x = true)
+      = ()                                                        (* FAILS *)
+
+A `forall y. P y ==> Q y` hypothesis instantiates **forward**: from `P x` you
+get `Q x`.  It does **not** give the converse `Q x ==> P x`, and it does not
+give the contrapositive *as a usable rewrite* into `P`.  So a design that
+needs "the guard accepted it" from "the result succeeded" is asking for a fact
+that is **not in the hypothesis**, no matter how it is spelled.
+
+### Why this bites *designs*, not just proofs
+
+The pattern that fails looks reasonable: put a boolean guard on a record
+field, state `guard x = true ==> Some? (f x)` as the field's law, and expect a
+composite to recover `guard x = false` from "the other component's decoder
+returned `x`".  It cannot.  **A one-directional soundness law is not the
+biconditional the composite needs.**
+
+Measured over four shapes of the same idea — soundness as parameters, as a
+record field, `guard := Some? ∘ f` by construction, and decoder-side
+completeness — all four failed at *one* assertion.  That is the tell: when
+several different spellings die at the same goal, the missing fact is not
+provable from anything in the record, and you should stop rewriting the
+proof.
+
+### The two rules
+
+1. **A one-way fact does not compose into a two-way need.**  Before adding a
+   `guard`/`sound`/`exact` field, ask which direction the composite actually
+   consumes.  If it needs `Q x` to recover `P x`, the field must state *that*
+   direction, or take `P x` as a parameter.
+2. **When N different formulations fail at the same assertion, the fact is
+   absent, not mis-stated.**  Fix the hypothesis (usually: take the per-value
+   forward implication as a parameter) rather than re-deriving.
+
+### Companion: the consequence for law design
+
+Sometimes the honest answer is that the composite must take the condition as
+a **parameter** even though the components each carry a related law — because
+"component `a` is self-consistent" and "components `a` and `b` do not both
+accept the same input" are different propositions.  The second is a fact about
+the *pair* and cannot be reconstructed from per-component facts.  Taking it as
+a parameter also makes the cost visible at every call site, which is where it
+belongs.
