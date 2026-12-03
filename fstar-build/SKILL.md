@@ -596,6 +596,74 @@ Two traps around this:
 This is the verify-side twin of §10's grep-side bug: both are gates that
 *report clean without having looked*.
 
+## 10c. A cold `nix develop` rebuilds F\* — check the store before waiting
+
+Verified 2026-12-03.  A `nix develop -c make check` (or `nix develop -c
+fstar.exe …`) in a package whose flake pins F\* from source will, if the exact
+derivation is not realised, **build F\* itself** — a long build (hours on a
+laptop), and it looks like a hang because the first line printed is
+
+```
+building '/nix/store/<hash>-ocaml…-fstar-<version>.drv'...
+```
+
+with nothing else for a long time.  It is not a hang.  It is a compile.
+
+**Rule: before blaming F\*, check whether a usable F\* is already in the
+store.**  An F\* that is *present* is not necessarily the F\* the flake
+*wants*: the same source rev built with different arguments has a different
+derivation hash, so both can exist and `nix develop` will still pick the
+unbuilt one.
+
+```bash
+# what the flake wants
+nix path-info --derivation .#checked | xargs strings \
+  | grep -o '/nix/store/[a-z0-9]*-fstar-[^"]*\.drv' | head -1
+# what is already built, and valid
+ls -d /nix/store/*-fstar-* 2>/dev/null
+nix-store --check-validity /nix/store/<that-path> && echo VALID
+```
+
+If a complete F\* **and** a matching Z3 exist, you can run the verify without
+`nix develop` at all — set what the devShell would have set:
+
+```bash
+F=/nix/store/<fstar-out>
+Z=/nix/store/<z3-out>
+export PATH="$Z/bin:$PATH"
+export FSTAR="$F/bin/fstar.exe"
+export FSTAR_CHECKED="$F/lib/fstar/ulib.checked"   # seeds the stdlib cache
+make check OUT=/tmp/cc-$$                            # no nix develop
+```
+
+Two checks before trusting that: `z3 --version` prints the version the package
+pins, and `$FSTAR_CHECKED` is a **non-empty** directory (a `Makefile` that
+requires it will error otherwise, and a wrong one yields Warning 247 and no
+stamp).
+
+**Do not treat this as the fix.**  It is a way to keep working.  The durable
+fix is to realise the derivation the flake actually wants and root it so the
+GC does not collect it:
+
+```bash
+nix build .#<some-target> --out-link result-<name>   # realises F\* as a dep
+```
+
+Rooting matters: an unrooted store path is garbage-collected, and the next
+cold session rebuilds F\* again.  `--out-link` (or `nix build --no-link
+--print-out-paths` piped into `nix-store --add-root`) is what keeps it.
+
+Then **confirm the wanted derivation is now the realised one** — re-run the
+`nix path-info --derivation` check above.  A package target may pull a
+different F\* than the devShell does, in which case you have built a second,
+still-unused compiler and the next `nix develop` rebuilds anyway.  Measure;
+do not assume the two references agree.
+
+**Why this is filed beside §10b.**  Both are gates that *look* like they did
+their job: §10b exits 0 having verified nothing, and this one appears to hang
+while it is actually rebuilding the compiler.  Neither is a correctness bug and
+both cost a session.
+
 ## 11. Counts in a proof library: four ways a lemma total is wrong
 
 Verified 2026-11-07 while auditing a library whose README said "67 lemmas,
