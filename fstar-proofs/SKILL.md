@@ -9363,3 +9363,60 @@ polarity — and inverting it also inverts which mistakes are comfortable.  A
 deletion test that passes wrongly makes you believe a hypothesis is redundant;
 a rejection test that fails wrongly makes you believe a constraint is enforced.
 Both produce a green harness and no evidence.
+
+## 126. A decision task's STATED COST can be stale — re-measure the premise before answering the decision
+
+Verified 2026-12-03 (two independent instances in one session).
+
+### The mechanism
+
+A work plan often carries boxes of the form *"decide whether to do X; it costs
+N"*.  The cost was written when the box was filed.  By the time anyone decides,
+code has shipped, and the figure can be **wrong in either direction**:
+
+- the work is already **done**, so the honest answer is "nothing to decide", or
+- the work is **cheaper** than recorded (a refactor or test that closes it),
+  so refusing on cost is refusing a cost that no longer exists.
+
+Both instances that session were the first kind: two boxes asked whether to
+extend a scope that the shipped code **already** covered, and a third claimed a
+line count with the wrong sign from a measurement nobody re-ran.
+
+**A decision is not answered until its premise is re-measured against `HEAD`.**
+Answering from the box's own prose is answering a stale question.
+
+### The rule
+
+Before you mark a decision box done, run the command that would *refute* the
+box's stated cost:
+
+```
+# the box says "X costs N lines / is not covered / will collide"
+# re-measure: line count, grep -c coverage, reference count, whether both
+#             symbols are still declared
+```
+
+Three outcomes, each with a different recorded answer:
+
+| measurement | the honest record |
+|---|---|
+| cheaper than stated | decide from the **new** figure, and say the old one was stale |
+| already done | "no edit needed — the shipped state satisfies it", with the file:line that shows it |
+| more expensive than stated | decide from the new figure, and say the box undersold it |
+
+### Why it is not §122 or §110
+
+§122 is about a **proof** whose statement may be false — refute before you
+strengthen.  §110 is about re-arguing a **settled decision** — record the
+application, not a fresh argument.  This is the third thing: the *cost* attached
+to an **open** decision may be stale.  Re-arguing an open decision from old
+numbers is the failure; re-measuring is the fix.
+
+### The tell
+
+You are about to write "this is out of scope / too big / already covered"
+citing a number you did not compute this session.  Compute it.
+
+> **A negative result counts.**  If the re-measurement confirms the box's cost,
+> say so and cite the command — that is a *confirmed premise*, and it is worth
+> more to the next session than a remembered one.
