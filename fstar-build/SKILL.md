@@ -664,6 +664,34 @@ their job: §10b exits 0 having verified nothing, and this one appears to hang
 while it is actually rebuilding the compiler.  Neither is a correctness bug and
 both cost a session.
 
+### Verified end-to-end (2026-12-06)
+
+The procedure above was carried out on a real flake, and the acceptance test
+passed.  What was measured, so it can be recognised:
+
+1. **No newer tag existed** — checked with `git ls-remote --tags --sort=-v:refname`
+   on both the fork and upstream before deciding to build.  The pin was current.
+2. `nix build .#<target> --out-link result-<name>` built **exactly 3**
+   derivations, the compiler first.  The output path was the one
+   `nix-store --query --outputs <want-drv>` named — the *wanted* drv, not a
+   second one.
+3. Rooted with `nix-store --add-root <path> --indirect -r <output>`, placed
+   **outside the repo** (`~/.cache/nix-roots/…`) so no tracked file changes.
+4. A **cold** `nix develop -c make check` then printed **no**
+   `building '…-.drv'` line for the compiler — only the trivial devShell
+   wrapper built — and verified the whole library in ~5 min wall.
+
+**Build-time shape, for recognising progress rather than a hang:** the compiler
+bootstraps in stages.  Peak CPU moves through `fstar.exe` (stage0→stage1→
+stage2, Z3 active) and then to `ocamlopt` (compiling the bootstrap to native),
+which is the longest single phase.  A build that visits stage2 and then
+`ocamlopt` is progressing, not stuck — even though its log stays silent.
+
+**What step 2's check buys:** if the build target pulls a *different* compiler
+than the devShell wants, you build a second unused one and the next cold
+`nix develop` rebuilds again.  Confirm the realised output is the `want-drv`'s
+output **before** declaring success.  Measure; do not assume the two agree.
+
 ## 11. Counts in a proof library: four ways a lemma total is wrong
 
 Verified 2026-11-07 while auditing a library whose README said "67 lemmas,
