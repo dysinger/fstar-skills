@@ -9616,3 +9616,98 @@ application** (not a literal), and the error is an *effect* error
 Do not start adding `assert`/`#push-options`; change the term to the function.
 If you must assert through the projection, do it in a **body** (`GTot` term,
 `Some? (x.field …)`) rather than in the `Lemma`'s type.
+
+## 130. A precondition folded into `enc`'s image only works if it is a function of the VALUE — a condition on the INPUT AFTER the value has nowhere to live, and that is a design fact, not a proof gap
+
+Measured 2026-12-06.  Companion to §119 (which says the guard moves into `enc`'s
+image and that `law_bwd` "pays once, per shape") and to §128 (a guard about an
+ARM's output).  This is the third case, and it is the one that cannot be paid
+at all.
+
+### The situation
+
+`§119`'s recipe: when a law is false only because the decoder rejects values
+`enc` still produces, make `enc` partial on exactly that set —
+
+```fstar
+enc v = if precondition v then (real encoding) else None
+```
+
+so `law_fwd`'s hypothesis `enc x = Some e` *implies* the precondition, and the
+law needs nothing else.  It works whenever the precondition is **a function of
+the value `v`**.  It does not work otherwise, and the failure is silent until
+you try to state the law.
+
+### The shape that cannot be carried
+
+A scanner combinator — "consume the maximal run of bytes satisfying a predicate
+`f`" — needs its run to be *maximal*: every byte passes `f`, AND the byte
+immediately AFTER the run fails `f`.  Write the guard and split it:
+
+| half | a function of | carryable by `enc : a -> option byte_seq`? |
+|---|---|---|
+| every byte of the value passes `f` | the VALUE | yes |
+| the byte after the value fails `f` | the INPUT that follows | **no** |
+
+`enc` sees only the value.  So the second half cannot be folded in, and the
+minimal law
+
+```fstar
+law_fwd : (x) (e) (r) -> Lemma
+  (requires enc x = Some e)                       (* guarded on the value half only *)
+  (ensures dec (Seq.append e r) = Some (x, r));
+```
+
+is **FALSE**.  Machine-checked witness: `f = fun _ -> true`, value `[]`,
+suffix `[1uy]`.  `enc [] = Some []` holds, the law demands `Some ([], [1uy])`,
+the scanner returns `Some ([1uy], [])`.  Both sides provable, so this is a true
+statement being false — not a solver budget problem.
+
+### The tempting escape, and why it does not exist
+
+"Then build it the paper's way, as a recursion over `nil`/`cons` partial
+isomorphisms rather than a scanner."  Measured: that **does** close for
+**tagged** and **input-decided** shapes (both laws, no side condition).  It
+**cannot** close for a value-*recursive* codec, and the reason is a type fact:
+
+    `product c1 c2 : codec (a & b)`      (* a BINARY product *)
+
+so `cons $ (p * many p)` can only build a record whose value has the **same
+shape at every depth**.  Writing it with a fuel counter verifies — with the
+value being the per-step pair at every level, and the list it should build
+living in the counter instead.  The paper never hits this because its `cons` is
+applied at a **type-changing** position (`α -> (α, [α])`), which a record field
+cannot be.
+
+So the choice is: a different WIRE (tag byte per element, or a length/terminator
+prefix) — or a record whose forward law carries a condition on the suffix.
+
+### Rule
+
+**Before folding a decoder precondition into `enc`'s image, ask whether it is a
+function of the VALUE.**  If it mentions bytes that lie outside the encoding —
+anything after the value, or a property of the input the value does not contain —
+it cannot be carried, and no amount of proof work changes that.
+
+Diagnose it in one step: write the guard as `enc v = if pre v then …`, and check
+`pre v`'s free variables.  Only `v` means §119 applies.  Anything else means
+the condition belongs either to a conditional record's law (a suffix field like
+`rest_cond`) or to a different wire.
+
+### The tell, and what it costs
+
+You are about to write "fold the guard into `enc`'s image, as §119 says" about a
+combinator whose guard describes **where the value stops in its input**.  Stop:
+that guard is not about the value.  The cost is a design decision, not a proof
+effort — and the decision has a floor: the bounded forms (fixed count, explicit
+terminator, tag) really do carry it, so the unbounded form is the ONLY one that
+needs the conditional law.  Say that, with the witness, rather than opening a
+menu of candidate resolutions to a reader who is not writing the code.
+
+### Corollary: attempt the alternative before calling the question open
+
+The menu above was avoidable.  One spike that actually *built* the paper's
+constructor — rather than reasoning about whether it could be built — answered
+it, and three of four candidates turned out to presuppose a construction that
+cannot exist.  **A design question with a nameable alternative should be
+answered by building that alternative, not by listing shapes it might take.**
