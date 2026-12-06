@@ -9480,3 +9480,139 @@ the runner exit non-zero — which reads as a mass regression and is not one.
 Before reporting a harness failure, check that the tool it invokes resolves:
 `command -v fstar.exe`.  A harness that fails *in its own invocation* is a
 different thing from a harness that reports a failing module.
+
+## 128. A guard folded into `enc` can leave `law_bwd` owing a fact NO inner law can supply — parametrize it per codec, and say so in the constructor
+
+Measured 2026-12-06.  Companion to §119 (which says the guard moves into `enc`
+and that `law_bwd` "pays once, per shape" with a length/shape lemma).
+
+### Where §119's recipe runs out
+
+§119's shape lemma unfolds the guard *of the combinator itself*:
+`count`'s "exactly m" becomes "a decode of m returns a length-m list", provable
+from the combinator's own decoder.  That works whenever the guard is about the
+combinator's **own** structure.
+
+It fails for a combinator whose `enc` forwards to an arm and adds a guard about
+that **arm's output**:
+
+```fstar
+(* a first-byte-discriminated sum; the arm's ENCODING must start with a byte *)
+enc (Inl x) = match c1.enc x with
+              | Some e -> if |e| >= 1 && p (e[0]) then Some e else None   (* guarded *)
+              | None   -> None
+```
+
+`law_bwd` must now show the arm's `c1.enc x = Some e0` **passes the guard**
+(`|e0| >= 1`, `p e0[0]`).  But that is a fact about `c1`'s encoding **image**,
+and **no law of `c1` mentions its image** — `law_fwd` takes `enc x = Some e` as
+a *hypothesis*, and `law_bwd` concludes a witness for some `e`.  Nothing in
+either direction says "every `c1.enc` output is non-empty and `p`-positive".
+The fact cannot be derived from inside `c1`, however many shape lemmas you add.
+
+### The two wrong fixes, again
+
+- **Put it in the law's `requires`** — impossible: `law_bwd` is a record field,
+  and its `requires` is fixed for every instance.  A per-arm condition cannot
+  live there.
+- **Put it in a `prop` helper named in the `requires`** — measured to fail
+  outright: `Failed to prove: <helper> c1 c2 p x e` **with the fact literally in
+  context** (§122's opacity, third sighting).  A `match` written directly in a
+  `requires` fails identically.
+
+### The fix: a `squash` PARAMETER on the constructor, quantified over the arm
+
+```fstar
+let image_left (c: codec a) (p: byte -> bool) : prop =
+  forall (x: a) (e: byte_seq). c.enc x = Some e ==> (|e| >= 1 /\ p (e[0]))
+
+let alt (c1: codec a) (c2: codec b) (p: byte -> bool)
+        (pf1: squash (image_left c1 p))
+        (pf2: squash (image_right c2 p)) : codec (either a b)
+```
+
+Two properties make this the right shape, and both are load-bearing:
+
+- **it is on the ARGUMENTS, not the value** — so it is a *constructor*
+  obligation, discharged once per use, not a hypothesis a caller re-supplies per
+  decode.  (Same class as a disjointness parameter for a dominance-based
+  choice.)
+- **it is `squash`ed** — otherwise SMT will not spend it (§122), and the field
+  proof will not elaborate.
+
+Then the per-arm bridge lemma is trivial and the composite's `law_bwd` is
+`c1.law_bwd` plus that guard.  Measured: two arms, both laws, 0 admit; deleting
+either parameter makes `law_fwd` fail in **both** arms, so the witness is
+load-bearing, not cosmetic.
+
+### The tell, and what it costs
+
+You are porting a combinator from a **bare-encoder** record (one whose `enc` has
+no guard) to one where `enc` **forwards to an arm and guards the arm's output**.
+A spike may record "this combinator needs no disjointness / no side condition
+for `law_bwd`" — true on the bare-encoder record, false after the guard.
+The failure surfaces **only in `law_bwd`**, so a port that gets `law_fwd` green
+first will read as "half done" rather than "ABI mismatch".
+
+Cost: every caller owes one image proof per guarded arm.  For a **fixed-output**
+arm (a literal byte, a fixed-width leaf) that is one `seq_index_create`-style
+lemma.  For an arm whose first/last byte **varies with the value**, it is
+**impossible** — and that arm belongs behind a tag or a dominance choice, not
+under an untagged discriminator.  State that in the constructor's doc comment:
+a combinator with a `squash`ed image parameter is not a drop-in replacement for
+the unguarded one.
+
+### Rule
+
+**Before porting a discriminator-style combinator to a guard-carrying record,
+ask of each arm: can a lemma inside that arm prove its own encoding image?**
+If not, the composite needs a `squash`ed **image parameter per arm** — a
+constructor obligation, not a law hypothesis — and the spike's "no side
+condition" claim does not carry over.  Check it by deleting one parameter:
+`law_fwd` must fail in **every** arm, or the parameter is decoration.
+
+## 129. A `noeq` record projection does not elaborate in a `Lemma`'s TYPE position — name the function the record holds
+
+Measured 2026-12-06, hit twice in one session (a spike and a test module).
+
+### The symptom
+
+```fstar
+let ab : codec (either unit unit) = alt c1 c2 p () ()
+
+let golden () : Lemma (ab.enc (Inl ()) == Some (Seq.create 1 0x41uy)) = ()
+(* Error 187: Effect Lemma used at an unexpected position
+   -- or Error 19, depending on context, at the projection `ab.enc` *)
+```
+
+The traceback does not mention records; it names the projection.  The *body*
+side is fine — only the **type** position fails.
+
+### Why
+
+`ab` was built by a combinator, so `ab.enc` is not a syntactic projection of a
+literal; the elaborator must reduce it to see the function type it is applying,
+and a `noeq` record's fields are opaque enough that this lands in an effect
+inference failure rather than a unification error.
+
+### The fix
+
+**Name the function the record holds, not the projection.**  Every combinator
+in this style is written `enc = some_enc_fn c1 c2 p`, so:
+
+```fstar
+let golden () : Lemma (some_enc_fn c1 c2 p (Inl ()) == Some (Seq.create 1 0x41uy)) = ()
+```
+
+This pins *the same bytes* — `some_enc_fn` **is** the field's definition — and
+it elaborates.  It also keeps the test readable: the lemma names the function
+whose behaviour it asserts.
+
+### The tell
+
+A test or lemma asserts something about `x.field` where `x` is a **combinator
+application** (not a literal), and the error is an *effect* error
+(`Error 187`, or `Error 19` at the projection) rather than a `Failed to prove`.
+Do not start adding `assert`/`#push-options`; change the term to the function.
+If you must assert through the projection, do it in a **body** (`GTot` term,
+`Some? (x.field …)`) rather than in the `Lemma`'s type.
