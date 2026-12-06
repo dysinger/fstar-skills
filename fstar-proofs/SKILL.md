@@ -9420,3 +9420,63 @@ citing a number you did not compute this session.  Compute it.
 > **A negative result counts.**  If the re-measurement confirms the box's cost,
 > say so and cite the command — that is a *confirmed premise*, and it is worth
 > more to the next session than a remembered one.
+
+## 127. A spike proves a SHAPE, not a module — if the target type changed, re-spike; do not transcribe
+
+Verified 2026-12-06 (hand-off prep for a long-paused change).
+
+### The mechanism
+
+A proving plan often says *"combinator X is spike-proven, transcribe it"*.  But
+a spike is written against **a particular record/class/interface**, and that
+interface can change after the spike while the plan's wording does not.  The
+spike still verifies — it is a self-contained module — so nothing flags it, and
+"spike-proven" reads as "copyable".
+
+It may not be.  If the target record now has **fewer law hypotheses** (a
+relaxation someone made deliberately), the spike's proofs rest on facts the
+target no longer supplies:
+
+```
+spike:  law_fwd requires wfcv x /\ enc x = Some e /\ rest_cond r      (* old ABI *)
+target: law_fwd requires enc x = Some e                              (* current ABI *)
+```
+
+Transcribing the spike then yields a law obligation with an extra hypothesis —
+which "typechecks with a proof" but is **not the shipped law**, or fails to
+elaborate against the target record, and the failure looks like a local
+transcription bug rather than an interface drift.
+
+### The rule
+
+**Before transcribing a spike, diff the spike's interface against the target's.**
+Concretely: does the spike's `law_*` / `requires` / field list match the
+record you are instantiating *today*?  If not, the spike is still valuable — it
+proves the *idea* (which witness is load-bearing, which lemma the proof needs)
+— but the proof obligations must be re-run against the current interface.
+
+Two things survive a re-spike, and they are the reason not to throw the spike
+away:
+
+- **which fact is load-bearing** — e.g. "deleting this field makes the forward
+  law fail in *both* branches" — a measured claim that re-proves quickly; and
+- **the lemma decomposition** — same lemmas, same order, new hypotheses.
+
+### The tell
+
+You are about to write "this is spike-proven, just transcribe" while the plan's
+verification dates from before a **deliberate ABI relaxation**.  Diff the
+interfaces first; then say "re-spike, here is what survives".
+
+> **Negative result counts.**  If the diff shows the interfaces agree, that is a
+> confirmed premise and the transcription is genuinely mechanical.  Say so, with
+> the diff — it saves the next reader from re-checking.
+
+### Companion: a test harness that invokes a bare tool name needs it on `PATH`
+
+Same session, measured: a spike runner shelled out to a bare `fstar.exe` (not
+`$FSTAR`), so setting only the env var made **every** module report failure and
+the runner exit non-zero — which reads as a mass regression and is not one.
+Before reporting a harness failure, check that the tool it invokes resolves:
+`command -v fstar.exe`.  A harness that fails *in its own invocation* is a
+different thing from a harness that reports a failing module.
