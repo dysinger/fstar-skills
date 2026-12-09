@@ -274,6 +274,43 @@ let functor_list = {
 - `#a:Type` — implicit type parameter (compiler infers)
 - `a:Type` — explicit type parameter (caller provides)
 
+### Shipped standard classes — `FStar.Class.Eq` (do NOT hand-roll one)
+
+F\* ships a real typeclass library: `FStar.Class.Eq` (`ulib/FStar.Class.Eq.fst`)
+defines exactly the decidable-equality class above —
+`class deq a = { raw : FStar.Class.Eq.Raw.deq a; eq_dec : squash (decides_eq raw.eq) }`
+with `decides_eq f = forall x y. f x y <==> x == y` (the **complete iff**, not a
+one-directional implication), plus `eq` and instances for `int/unit/bool/string/list/…`.
+So "F\* has no type classes" is **false** — `FStar.Tactics.Typeclasses` +
+`FStar.Class.{Eq,Ord,Add,…}` exist. (Measured `v2026.11.29+lsp`.) Prefer
+`FStar.Class.Eq.deq` over a bespoke `{ eq; sound }` record.
+
+To *use* a class field for equality (e.g. a `pure`-like node needing `x = y`):
+`deq_sound (#a) (d: FStar.Class.Eq.deq a) (x y) : Lemma (requires d.raw.eq x y = true)
+(ensures x == y) = let _sq : squash (FStar.Class.Eq.decides_eq #a d.raw.eq) = d.eq_dec in ()`.
+
+### `{| d |}` as a CONSTRUCTOR field — it verifies, but pattern args are explicit
+
+A class instance binder **is** legal as a data-constructor field, and it can be
+pattern-matched out — but the recovered binder needs the **explicit** instance
+argument, not `#`:
+
+```fstar
+noeq type codec (a: Type) =
+  | Pure : #a:Type -> {| d: FStar.Class.Eq.deq a |} -> a -> codec a
+  | Byte : codec FStar.UInt8.t
+
+let f (#a:Type) (x: a) (c: codec a) : Tot bool =
+  match c with
+  | Pure #_ #dd _ -> dd.raw.eq x x   // #dd: the instance; matching with `Pure _ _` is Error 96
+  | Byte -> false
+```
+
+Measured `v2026.11.29+lsp`: this verifies. (An earlier note in this repo wrongly
+claimed a `{| d |}` field "cannot be a constructor field / Error 175" — that was
+**false**; the real behaviour is that the *pattern* needs the explicit `#_ #dd`
+args, `Pure _ _` being `Error 96: Insufficient pattern arguments`.)
+
 ---
 
 ## 6. Concrete Syntax (Desugaring)

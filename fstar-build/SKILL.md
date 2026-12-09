@@ -194,8 +194,8 @@ the `Makefile` too.
 | `native` | C compilation (Custard) | `.so` + `.h` |
 | `fsharp` | `.NET` compilation (Custard `FSharp`) | `.fsproj` + source |
 
-There is **no `wasm` backend** — Custard's `--custard_backend` enum has no wasm
-target (§15).
+There is **no `wasm` backend** — the Custard `--codegen` target list has no wasm
+value (§15).
 
 ### opam Passthru — META + site-lib
 
@@ -219,7 +219,7 @@ installPhase = ''
 
 ### native Passthru — C11 from Custard
 
-The native passthru extracts with `--codegen C --custard_backend C` and
+The native passthru extracts with `--codegen C` (no `--custard_backend` — see
 ships the compiled library plus the header (§15 for the flags, and for the
 "one root file + `--custard_entry`" pattern when a package has several Pulse
 leaves):
@@ -318,7 +318,7 @@ done
 # THEN one custard invocation rooted at ONE file, with ALL entry flags;
 # the other leaves resolve from cache via --include cache.
 ${fstar-exe} $PULSE_INCS --include cache --already_cached … \
-  --codegen C --custard_backend C --custard_monomorphize_types true \
+  --codegen C --custard_monomorphize_types true \
   --custard_entry the Pulse encodeer \
   --custard_entry the Pulse decodeer \
   --custard_entry the Pulse encodeer \
@@ -1056,17 +1056,24 @@ uses `--no_default_includes`):
 
 ### Backend enum (authoritative)
 
-> ⚠ **`--codegen` takes `C`, NOT `Custard`.**  Measured 2026-11-17 on
-> `v2026.11.15+lsp`: `--codegen Custard` fails with
-> `error: wrong argument given to option 'codegen'` and the option's own help
-> prints `<OCaml|FSharp|KrmlC|KrmlRust|C|Cherry|Plugin>`.  The **frontend** is
-> Custard; the **backend selector** is `--custard_backend`, and the
-> `--codegen` value is just the target language.  Older notes that write
-> `--codegen Custard` are wrong for this toolchain.
+> ⚠ **`--codegen` takes `C`, NOT `Custard`.**  The option's own help prints
+> `<OCaml|FSharp|KrmlC|KrmlRust|C|Cherry|Plugin>`, so `--codegen Custard` fails
+> with `error: wrong argument given to option 'codegen'`.
 
-`--custard_backend` accepts exactly **`OCaml` (default) | `FSharp` | `KrmlC` |
-`KrmlRust` | `C`**.  There is **no wasm**.  `--codegen` additionally accepts
-`Cherry` (C + reference-counted heap cells, experimental) and `Plugin`.
+> ⚠ **`--custard_backend` DOES NOT EXIST at `v2026.11.29+lsp` — corrected
+> 2026-12-09.**  Measured: `fstar.exe --custard_backend C` →
+> `error: unrecognized option '--custard_backend'`.  It was a real flag at
+> `v2026.11.15+lsp` (this section's older text) but was **removed**; the target
+> language is now selected by the `--codegen` value alone.  So the correct C
+> invocation is **`--codegen C --custard_monomorphize_types true …`** with **no**
+> `--custard_backend`.  Every `--custard_backend C` in this file's examples was
+> written for `v2026.11.15`; drop it on `v2026.11.29+lsp`.  (Run `fstar.exe
+> --help` and confirm the option is listed before using any extractor flag — the
+> extractor surface has moved between releases.)
+
+`--codegen` accepts **`OCaml` (default here) | `FSharp` | `KrmlC` | `KrmlRust` |
+`C` | `Cherry` | `Plugin`**.  There is **no wasm**.  `Cherry` = C +
+reference-counted heap cells (experimental).
 
 | Backend | Notes |
 |---|---|
@@ -1082,14 +1089,14 @@ Custard's C backend emits only `<stdint.h>`, `<stdlib.h>`, `<stdbool.h>`,
 ### Required flags for direct C
 
 ```bash
+# v2026.11.29+lsp — NO --custard_backend (that flag was removed; see above).
 fstar.exe --codegen C \
-  --custard_backend C \
   --custard_monomorphize_types true \
   --custard_entry_module <Mod> \     # library mode (no main)
   --odir out <Mod>.fst
 ```
 
-- **`--custard_monomorphize_types true` is mandatory for `--custard_backend C`**
+- **`--custard_monomorphize_types true` is mandatory for `--codegen C`**
   (C has no type variables → no `Obj.t` fallback).
 - **`--custard_entry_module`** roots *every top-level definition* of a module —
   this is library mode (the other backends call it `--extract_module`).
@@ -1128,9 +1135,9 @@ fstar.exe --codegen C \
 | Backend | Mechanism | Status |
 |---|---|---|
 | `ocaml` | `--codegen OCaml` (legacy ML) | ✅ pure spec extracts (no Pulse needed) |
-| `native` (C) | `--custard_backend C` (direct C11) | ✅ Pulse leaf extracts + compiles |
-| `fsharp` | `--codegen FSharp` / `--custard_backend FSharp` | 🟡 `.NET 10`, separate follow-up |
-| `rust` | `--custard_backend KrmlRust` | ❌ dead upstream |
+| `native` (C) | `--codegen C` (direct C11; no `--custard_backend`) | ✅ Pulse leaf extracts + compiles |
+| `fsharp` | `--codegen FSharp` | 🟡 `.NET 10`, separate follow-up |
+| `rust` | `--codegen KrmlRust` | ❌ dead upstream |
 | `wasm` | — | ❌ gone (no backend) |
 
 ### `Tot` does NOT block extraction — *pure types* do
@@ -1597,7 +1604,7 @@ nix develop -c fstar.exe --no_default_includes --include "$ULIB" $PULSE_INCS \
   --include ./src --include cache \
   --already_cached Prims,FStar,Pulse.Nolib,Pulse.Lib,Pulse.Class,PulseCore \
   --cache_checked_modules --cache_dir cache \
-  --codegen C --custard_backend C --custard_monomorphize_types true \
+  --codegen C --custard_monomorphize_types true \
   --custard_entry <Mod>.encode_bytes --custard_entry <Mod>.decode_bytes \
   --odir out src/<Mod>.fst
 ```
