@@ -401,56 +401,46 @@ All gitignored.
 
 ---
 
-## 9. LSP-Based Verification
+## 9. Single-module verification from the command line
 
-The LSP approach (`fstar.exe --lsp` or an equivalent single-module checker)
-typechecks a single F* module (no full `make` build needed). It resolves
-project dependencies from the working directory and respect
-`#push-options` / `#pop-options` directives for rlimits and tactic flags.
+`fstar.exe` checks one module directly.  No LSP, no temp file, no `make`.
 
-### Capabilities
+```bash
+fstar.exe -c \
+  --include "$(fstar.exe --locate_lib)/ulib" \
+  --include . \
+  Module.Name.fst
+```
 
-- Proves lemmas, discharges SMT queries, verifies refinement types
-- Resolves `open` / `include` from the project tree (not just F* stdlib)
-- Same Z3 backend as `fstar.exe`
+Measured 2026-12-10 (`FStarLang/FStar v2026.12.06`, flat `codec/fstar/`
+layout): **0.815s cold**, 0.17s with the `.checked` present.
 
-### Limitations
+- **`-c` is what writes `<Module>.fst.checked`.**  Without it every run is
+  cold.  It is `--cache_checked_modules`; `--cache_dir DIR` relocates the cache.
+- **`--include "$(fstar.exe --locate_lib)/ulib"`** is required when you do not
+  take the default include path; `--locate_lib` prints the F* root.
+- **`--no_default_includes` silently disables `.checked` writing**, even with
+  `-c` (measured: with it, no `.checked` appears; without it, one does).  Do not
+  add it if you want a cache.
+- Errors to distinguish: `Error 19` = open goal.  `Error 317` = *cross-module
+  inlining expects all modules to be checked first* — with `--codegen`, verify
+  in one pass (`--cache_off`) or let a verification pass write the `.checked`
+  first.
 
-- One module at a time; no cross-module caching
-- No `--cache_checked_modules` support
-- Does NOT run the Custard extraction pipeline (no codegen at all)
-- **Filename mismatch**: a checker that writes code to a temp file requires
-the module name to match the temp filename (e.g. `Fails.fst` / module `Fails`)
-OR be resolvable via the include path.  Source modules in `src/` work because
-they are found via the include path; test modules in `test/` may fail if
-`test/` is not in the include path.
+### `fstar.exe --lsp` (editor integration)
 
-### When to use
+`--lsp` is a real LSP server, but it is **not** how you verify a module: it is
+LOOSER than a plain `fstar.exe` run (fstar-proofs §47/§52), so an editor can
+show green where the build is red.  There is no official F* VS Code extension;
+use `--lsp` only if you are building one.  `--ide` is the older pre-LSP JSON
+protocol — do not target it.
 
-- Quick verification of single modules during development
-- Testing lemma changes without a full `make check`
-- Auditing proof coverage (paste key functions and test them)
-
-Use the LSP check for individual-module verification; use a full build only for
-final tree-wide verification.
-
-### `fstar.exe --lsp` and `--ide` (editor integration)
-
-`fstar.exe` ships TWO interactive modes for IDEs:
-
-- `--lsp` — the native Language Server Protocol server (the modern target for
-  VS Code / Kakoune / etc.).
-- `--ide` — the OLDER JSON-based interactive protocol (pre-LSP).  Do NOT target
-  it for new editor work; `--lsp` is the supported route.
-
-There is no official F\* VS Code extension in a typical package registry.  A
-VS Code setup must either (a) vendor an extension, or (b) register a minimal
-local language-client extension whose `command` is `fstar.exe --lsp` over stdio.
-
-**⚠ The editor LSP is a dev-loop aid, NOT the verification gate.**  `--lsp`
-typechecking is LOOSER than `fstar.exe --z3rlimit 80` (see fstar-proofs §47/§52:
-"LSP is looser than nix").  Editor diagnostics/hover are convenient, but the
-full build with a Z3 resource limit is the source of truth.
+**A red run is not a measurement unless the failure MODE is the one you asked
+about.**  `Error 19` is the signal (an open goal).  `Error 66` (ambiguous
+implicit — e.g. a bare `Seq.empty` where a `seq byte` witness is needed),
+`Error 12` (`assert_norm` in a `Lemma`'s own *statement* — it is a tactic, not a
+proposition) and `Error 141` (module/file name mismatch) are **malformed
+probes**, and a `grep -q Error` harness reports all four identically.
 
 ## 10. Grep-based gates in a spike/test runner: two ways they silently do nothing
 
@@ -574,6 +564,10 @@ make: Nothing to be done for 'check'.
 and exits **0**.  Read as a green baseline, that is the previous session's
 result.  It bites hardest exactly when you need the baseline most: *before*
 editing a core module, to know what you are breaking.
+
+A repo whose gate is `nix build .#<pkg>` has no such trap: nix builds a fresh
+source path every time, so a green `nix build` always means a real run.  That is
+one reason to prefer it over a stamp-based `make` target.
 
 **Rule: force a real baseline by pointing the output dir somewhere fresh.**
 
