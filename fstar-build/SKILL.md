@@ -664,6 +664,39 @@ their job: §10b exits 0 having verified nothing, and this one appears to hang
 while it is actually rebuilding the compiler.  Neither is a correctness bug and
 both cost a session.
 
+### 10c-bis. Editing the overlay MOVES the hash — a "tidy" costs an hour (measured 2026-12-10)
+
+§10c covers "the wanted drv was never built".  The variant that bites during a
+*refactor* is: **you changed the flake, so the wanted drv is now a different
+drv** — even though nothing about F\* changed.  The build then looks identical
+to a hang (silent, `building '…fstar…drv'`, ~0% CPU).
+
+Measured: trimming a flake to one package removed two overrides from the F\*
+overlay that looked like unrelated tidying.  Consequences:
+
+| dropped override | effect |
+|---|---|
+| `ocamlPackages_5_3.ocaml.checkPhase = "true"` | F\*'s build ran **OCaml's own testsuite** (`make -C testsuite all`) — 40+ min at ~0% CPU, before F\* even starts |
+| `fstar.version = "unknown"` | relabelling to the real version changed the drv hash, forcing a full F\* rebuild instead of the cached one |
+
+Both are **load-bearing**, and neither is obvious from reading them.
+
+**Rule: before trimming a working overlay, diff the F\* derivation.**
+
+```bash
+nix eval --raw .#fstar              # after
+nix eval --raw .#fstar --override-input … # or compare against the committed flake
+```
+
+If the store path changed and no F\* input changed, you dropped something
+load-bearing.  Restoring the two overrides above put the path back to the
+already-built one and the build became an instant cache hit.
+
+**Corollary for a devShell-only change.**  `mkShell` is cheap and does not move
+the compiler's hash; **overlay** edits do.  When trimming a multi-package flake
+to a subset, keep the compiler overlay **byte-identical** and delete only the
+per-package derivations and inputs.
+
 ### Verified end-to-end (2026-12-06)
 
 The procedure above was carried out on a real flake, and the acceptance test

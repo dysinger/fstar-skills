@@ -9364,6 +9364,42 @@ deletion test that passes wrongly makes you believe a hypothesis is redundant;
 a rejection test that fails wrongly makes you believe a constraint is enforced.
 Both produce a green harness and no evidence.
 
+### Addendum (measured 2026-12-09): in F\*, only `Error 19` is the signal
+
+Rule 1 says "assert the line".  There is an F\*-specific trap even before that:
+**most errors are malformed probes, not rejections.**  A harness of the form
+
+```bash
+fstar.exe P.fst 2>&1 | grep -q Error && echo FAILS || echo PROVES
+```
+
+cannot distinguish a rejected statement from a probe that never typechecked.
+Measured collisions in one session, each of which a `grep -q Error` reports as
+"FAILS" (i.e. as if it were evidence the statement is false):
+
+| error | what it actually means |
+|---|---|
+| **`Error 19`** | an open proof obligation — **the only signal** |
+| `Error 66` | ambiguous implicit; e.g. bare `Seq.empty` as a witness, needs `(Seq.empty <: byte_seq)` |
+| `Error 12` | `assert_norm` written inside a `Lemma`'s own *statement* (it is a tactic, not a proposition) |
+| `Error 141` | module name does not match the file name |
+
+So assert the class, not the presence:
+
+```bash
+if fstar.exe P.fst 2>&1 | grep -qE '^\* Error 19'; then
+  echo "rejected by an open goal (signal)"
+else
+  echo "probe is MALFORMED -- fix it before concluding anything"
+fi
+```
+
+And pay attention to a proof that *vanishes* when you fix a probe: a statement
+that "verified" only because the surrounding module was ill-typed is the
+positive mirror of this section — it is how a `bidir` that proved a
+**refutable** statement got committed to a working tree.  A witness is evidence
+only if the SAME probe fails on the mutated definition; run both.
+
 ## 126. A decision task's STATED COST can be stale — re-measure the premise before answering the decision
 
 Verified 2026-12-03 (two independent instances in one session).
