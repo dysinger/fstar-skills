@@ -9747,3 +9747,114 @@ constructor — rather than reasoning about whether it could be built — answer
 it, and three of four candidates turned out to presuppose a construction that
 cannot exist.  **A design question with a nameable alternative should be
 answered by building that alternative, not by listing shapes it might take.**
+
+---
+
+## 131. `Verified module` can print in the SAME run as `Error` — the error count is the measurement, not the last line
+
+F\* does not abort on the first error.  Measured on a 1200-line module:
+
+```
+* Error 19 at M.fst(1134,27-1134,28):
+  - Failed to prove: FStar.Seq.Base.length s0 = consumed r
+Verified module: M          <-- printed anyway
+2 errors were reported (see above)
+```
+
+A run that reads `| tail -1` sees a line that says **"2 errors were reported"**;
+a run that reads `| grep Verified` sees **"Verified module"**.  Both are true
+and neither is the answer.  This is the same class as "0 admits is a grep"
+but it bites at the *end of a run* rather than in a scan, so it is easy to miss
+even by someone who already knows that.
+
+**Rule.** Measure a module with a COUNT, never with a tail line:
+
+```bash
+fstar.exe -c --include "$(fstar.exe --locate_lib)/ulib" --include . M.fst 2>&1 | grep -cE "^\* Error"
+# 0 = verified
+```
+
+And for anything you intend to report as green, delete `M.fst.checked` first —
+a stale `.checked` lets a downstream module verify against the OLD definition
+(measured: it turned every mutated probe green).
+
+### Why a tail line is seductive here
+
+`All verification conditions discharged successfully` is a real F\* line and it
+really does mean success — *when it is the only output*.  On a module with
+errors it appears nowhere, so a `grep` for it looks like a sound gate.  It is
+not: it is absent from a run that had **warnings-only**, too, and the caller
+cannot tell absent-because-broken from absent-because-quiet.  Count the errors.
+
+---
+
+## 132. Porting a length-indexed Lean type to F\*: the index becomes a FIELD + an equation, and that costs you a transport in exactly one place
+
+Lean's `structure Suffix (n : Nat) where remaining : Nat; hle : remaining ≤ n;
+bytes : Bytes remaining` is a **dependent family**: `Suffix.trans t₁ t₂` takes
+`t₂ : Suffix t₁.remaining` and the checker unifies the index for free.
+
+F\*'s `seq` is not an indexed family, so the faithful port is
+
+```fstar
+noeq type suffix (n: nat) = {
+  remaining : nat;
+  hle       : squash (remaining <= n);
+  bytes     : byte_seq;
+  hbytes    : squash (Seq.length bytes = remaining);   (* the index, as a field *)
+}
+```
+
+Every accessor and lemma ports under the same name, and the port reads as a
+transcription — until you compose two positions at **different** indices.  There
+F\* needs an explicit transport Lean never writes:
+
+```fstar
+let suffix_at (#n: nat) (m: nat) (e: squash (n = m)) (t: suffix n) : suffix m =
+  { remaining = t.remaining; hle = (); bytes = t.bytes; hbytes = () }
+```
+
+### The transport you think you need, and the one you actually write
+
+**Measured on a full port: `suffix_at` is UNUSED.  Build a fresh record
+instead.**  The one place the composition happens needed a position whose fields
+came *partly* from one operand and *partly* from the other, so the direct
+spelling was both simpler and the only one that typechecked:
+
+```fstar
+let r' : suffix r1.remaining = { remaining = r.remaining;
+                                 hle = (); bytes = r.bytes; hbytes = () }
+```
+
+**The lesson generalises past this port: when a record's fields are already the
+values you want, WRITE THE RECORD.**  An index-transport function takes ONE
+record and moves its index; if the fields you need come from two different
+records, the transport does not apply and you will burn time trying to make it
+fit.  The tell is a helper of that shape which no call site can typecheck —
+delete it rather than growing it.  (A dead helper also reads as evidence that
+the port needed something; it did not.)
+
+### The lemmas that exist only because the length is a field
+
+Because SMT cannot read a length off a `byte_seq`, the port also needs
+one-line projection lemmas that Lean does not have at all:
+
+    suffix_hbytes          Seq.length t.bytes = t.remaining
+    suffix_id_remaining    (suffix_id n s).remaining = n
+    suffix_drop_remaining  (suffix_drop m s).remaining = n - m
+    suffix_trans_remaining (suffix_trans t r).remaining = r.remaining
+    suffix_trans_bytes     (suffix_trans t r).bytes = r.bytes
+
+**These are not proof debt and not a sign the port is wrong** — they are what a
+`squash`ed field costs.  Write them once at the top of the module, with a
+docstring saying which Lean projection they replace, so a reader comparing the
+two libraries does not mistake them for divergence.
+
+### Do not "fix" it by making `n` implicit at call sites
+
+The temptation is `decode d s` with `n` inferred from a refinement.  It works
+until a *negative* context (an `assert` of `decode … == []`, an existential
+under `~`) has no refinement to infer from, and then you get `Error 66`
+(ambiguous implicit) at a site that looks unambiguous.  Pass `#n` explicitly at
+those sites, or make the argument explicit throughout — measured, both, across
+~30 sites.
