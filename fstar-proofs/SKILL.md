@@ -9858,3 +9858,135 @@ under `~`) has no refinement to infer from, and then you get `Error 66`
 (ambiguous implicit) at a site that looks unambiguous.  Pass `#n` explicitly at
 those sites, or make the argument explicit throughout — measured, both, across
 ~30 sites.
+
+---
+
+## 133. Porting a Lean `WellFounded.fix` decoder: the well-foundedness witness must reach the fold lambda, and F\*'s `.attach` equivalent is a dependent pair — which buys termination and costs the law
+
+Measured 2026-12-12, porting a `WellFounded.fix`-based repetition decoder from a
+length-indexed Lean library to an unindexed F\* carrier.  Every line below was a
+failed session first.
+
+### The shape that works — and why each piece is load-bearing
+
+```fstar
+let rec many (#a: Type) (d: codec a) (h: consumes_byte d) (#n: nat)
+             (s: byte_seq{Seq.length s = n}) (r: suffix n)
+  : Tot (list (list a & suffix n)) (decreases n) =
+  match n with
+  | 0 -> ([], r) :: []
+  | _ -> ([], r) ::
+         (L.concatMap
+            (fun (w: (z: (a & suffix n) & squash (List.Tot.memP z (decode d s)))) ->
+               let z : a & suffix n = dfst w in
+               L.map (fun (xs: list a & suffix (snd z).remaining) ->
+                        ((fst z) :: (fst xs), suffix_trans (snd z) (snd xs)))
+                     (many d h (snd z).bytes
+                           (suffix_id (snd z).remaining (snd z).bytes)))
+            (attach (decode d s)))          (* <-- Lean's `(decode p s).attach` *)
+```
+
+Three facts, each measured, each of which cost a session:
+
+1. **`attach` is the whole trick.**  Lean's `.attach` gives the fold lambda
+   `hmem : (x,t) ∈ decode p s`, which is the hypothesis its `h x s t hmem`
+   needs.  F\* must spell that as a **dependent pair**
+   `(z & squash (memP z (decode d s)))`.  Without it the termination
+   obligation (`(snd z).remaining < n`) has no hypothesis and you get `Error 19`
+   — and **nothing else fixes it**, because the fact is not in the lambda's
+   context, only in `decode`'s image.
+2. **`h` must be APPLIED, not named.**  `consumes_byte d` is `prop`-valued, and
+   §122's companion applies: a `prop` at a hypothesis is opaque to SMT.  `h x n
+   s t` is what fires.  Two corollaries measured: (i) wrapping it in `squash`
+   at the binder does **not** help — the shape is the problem; (ii) a *bare*
+   `h (…)` as a non-final `let` gets parsed as an application
+   (`Error 71: Expected a function. Got Prims.unit`) — bind it
+   `let _ = h … in` or as a `squash`-typed `let`.
+3. **`decreases n` — the bare implicit — is Lean's `ns.1`.**  Measured
+   unnecessary: `Seq.length s`, `%[fuel;0]`, `{:well-founded}`, `dtuple2`,
+   lexicographic pairs, and refining `decode`'s return type.  Do not try them.
+
+### `match n with | 0 -> … | _ -> …` is what makes the unfold provable
+
+`assert` on the defining equation fails; `assert_norm` fails too, over a body
+that starts `([], r) :: concatMap …`.  Spreading the body over
+`match n with` (which elaborates to `if n = 0 then … else …`) makes
+`assert_norm` succeed.  This is the known "SMT will not unfold a recursive
+`Tot` at symbolic arguments" family, with a concrete fix: **a `match` on the
+measure is reducible where a bare `concatMap` is not** — the same as
+the working `if fuel = 0 then [] else …` shape, which unfolds with a bare `()`
+lemma body.
+
+### What the port COSTS: `attach` and the law pull against each other
+
+`memP w (attach l) ⟺ memP (dfst w) l` is **false as an iff** (two witnesses of
+one `squash` fact are not comparable), and the one-directional version needs
+`hasEq (a & suffix n)` — which is **unprovable at abstract `a`**:
+
+    Failed to prove: Prims.hasEq (a & <record> n)
+
+So a membership lemma through `attach` is unavailable at the generality a
+`decode : codec a -> …` needs.  `attach` cannot be removed (fact 1), and the
+law needs `memP` through it.  **That is a statement-level tension, not a proof
+gap** — see §134 for the third, independent blocker (which is the one to fix
+first, because it is a defect in the statement).
+
+### `exists` at `prop` cannot be inverted by a `Lemma`
+
+Measured, and it matters for any port of a Lean `∃`-shaped law: F\*'s
+`FStar.Classical.Exists` is a **definition**, not an inductive.  A
+`Lemma (requires exists …) (ensures …)` leaves the witness's conjuncts out of
+SMT's context (`Error 19` at the elimination).  The repair is an **indexed
+`Type`** — `noeq type spec_R_ty (#a #d #n #s #r #xs) = | MkSpec_R : (s0) ->
+… -> spec_R_ty` with `MkSpec_R?.s0` to project — which works and is what got
+past this.  It is a real design choice, not a spelling: state it in the plan.
+
+### The four hypotheses that were tested and REFUTED
+
+Recorded so they are not re-run: `consumes_byte` must become `squash` (NO —
+the `prop` is fine, applying it is not); the measure must be
+`Seq.length s`/`%[fuel;0]`/`{:well-founded}`/`dtuple2` (NO — `decreases n`);
+`decreases` must be on the return type's line (NOT here — both spellings work);
+recursing on the **answer list** (`decreases ls`) (NO — measured: the head call
+`decode d t.bytes` is not a subterm of `ls`, so replacing the *tail* call with
+`[]` still leaves `Error 19`).
+
+---
+
+## 134. A ported law whose statement is FALSE at the target carrier — find it with a test value BEFORE spending a session on the proof
+
+Measured 2026-12-12, the same port.  Lean states
+
+    (xs, r) ∈ decodeRepeat p h n s  ↔  ∃ s₀, s = r.prepend s₀ ∧ relRepeat (Rel p) xs (n - r.remaining) s₀
+
+and the F\* transcription looked mechanical.  It is **false for a step answer**:
+`many d h s r` starts at position `r`, and only the `[]` answer ENDS at `r`; a
+step answer ends at a composed `suffix_trans`.  An iff pinning `r' = r` is
+therefore true for `[]` and false for anything else.
+
+**Lean's statement is not wrong** — it works because `Bytes n` makes a run's
+end the only inhabitant of its index, so `r` and "where the run ends" cannot
+differ.  F\*'s `byte_seq` is not indexed, so they can, and the statement stops
+being true.
+
+### The rule
+
+**When a Lean law is transcribed across a length-indexed ↔ unindexed carrier,
+find a concrete value that refutes the transcription BEFORE proving it.**
+Two answers is usually enough: one list (`xs = []`) and one cons
+(`xs = [x]`).  Write the counter-model as a *lemma*, not a comment — it is the
+evidence, and it stays checkable.  This is §122's discipline with a
+carrier-shaped trigger:
+
+| transcribed clause | refuted by |
+|---|---|
+| `r' = r` | a step answer (`xs = [x]`) |
+| `len s0 = consumed r` | a step answer (the split is nested) |
+
+### What it means for the plan
+
+A false-at-target statement is **not** a proof task and **not** a worker's
+decision: restating it is a departure, and departures live in the plan's
+departure table, not in a session.  Stop, write the counter-lemma, and take the
+statement question to the owner.  (Doing this first would have saved two
+sessions on the port above.)
