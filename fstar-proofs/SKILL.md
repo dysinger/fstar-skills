@@ -9990,3 +9990,57 @@ decision: restating it is a departure, and departures live in the plan's
 departure table, not in a session.  Stop, write the counter-lemma, and take the
 statement question to the owner.  (Doing this first would have saved two
 sessions on the port above.)
+
+---
+
+## 135. `--report_assumes error` catches `admit` and `magic` — but NOT `assume val`, and that is how a green file shipped two assumptions
+
+Measured 2026-12-12 on F\* `v2026.12.06`.  Cost: a spike artifact was read as a
+result because its gate printed `Verified module`.
+
+### The matrix
+
+| planted in a module | `-c --report_assumes error` |
+|---|---|
+| `let f () : Lemma (1 == 2) = admit ()` | **`Error 335`** — caught |
+| `let f () : int = magic ()` | **`Error 335`** — caught |
+| `assume val sneaky : int -> Lemma (1 == 2)` | **`Verified module`** — **NOT caught** |
+| `assume val p : prop` then using `p` | `Error 19` at the *use* — caught by accident, not by the flag |
+
+So a `Lemma`-returning `assume` is **silent**, and it composes: the module
+verifies, the flag passes, and every downstream proof depends on an axiom the
+gate never named.
+
+### The rule
+
+**"0 admits" and "the gate is green" say nothing about `assume val`.**  The
+`assume` count is a **text scan**, exactly as the admit count was before the
+gate existed:
+
+    grep -n 'assume val' *.fst
+
+and it has the same weakness a text scan always has (§10 of the build skill):
+it finds only the spellings you thought of.  When a result matters, scan *and*
+read the file.
+
+### Why this is easy to get wrong
+
+The flag's name suggests it covers assumptions.  It does not: in F\* an
+`assume val` is a *declaration*, not a warning, so there is nothing for
+`--report_assumes` to report — the same mechanism that let `axiom` slip past
+Lean's `-DwarningAsError=true` (Lean needed a separate `NoEscape` module
+asserting `allowedAxioms`).  **Both tiers have the same hole, for the same
+reason.**  If a result depends on an unproved fact, the check is a scan, and the
+scan is not a gate.
+
+### The benign-looking variant that hides best
+
+A `squash`-typed `assume` of a fact you "obviously" believe:
+
+    assume val step_mem_eq : squash (memP (xs, r') (many d h s r))
+
+This is the dangerous shape: it is *true*, it is *one lemma away from proved*,
+and it makes the file verify.  A reader cannot tell it apart from a proof
+without grepping.  **If you cannot prove it in this session, leave it as a
+`sorry`-shaped comment naming the obligation, not as an `assume`** — a comment
+fails nothing, and it cannot be mistaken for progress.
