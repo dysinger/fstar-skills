@@ -747,3 +747,131 @@ let u8_to_u32 (x: U8.t) : Tot U32.t = FStar.Int.Cast.uint8_to_uint32 x
 Without the `: Tot U32.t` annotation: Error 56 (bound variable escapes).
 With annotation but bare name: Error 189 (function type).
 With annotation + fully qualified name: passes.
+
+---
+
+## 16. Pulse and Custard — measured limits
+
+Pulse is the tier that **extracts to C**. Five limits were measured on
+F\* `v2026.12.06` / Custard, and each one costs a session if you meet it
+unprepared. Numbers in this section are measurements, not recall.
+
+### A Pulse `fn` cannot call itself — `Error 72`, not a termination error
+
+```
+* Error 72: Identifier not found: countdown
+```
+
+Measured on the **simplest possible case** — a `U32` countdown with no
+datatype and no array. A `fn` is **not in scope in its own body**. So:
+
+- recursion in the C tier must be **data**, not code (a `while_loop` over an
+  explicit stack, or a caller-driven step);
+- the error looks like a typo, so the temptation is to chase a name. It is not
+  a name problem.
+
+`Pulse.Lib.WhileLoop` (`$(fstar.exe --locate_lib)/pulse/pulse/lib/`) is the
+sanctioned mechanism; a `while` with a `decreases` variant compiles to a plain
+C `while` and the variant is ghost (zero runtime cost).
+
+### A self-recursive datatype has no C layout — `Error 368`
+
+```
+* Error 368: Custard: the recursive datatype dcodec_t has no C representation.
+  - A C struct cannot contain itself by value.
+  - Use an explicit pointer (a Pulse ref, array or box) for the recursive field.
+```
+
+`DC_Seq of dcodec_t & dcodec_t` is rejected. The workarounds that **do** extract:
+
+| shape | extracts? |
+|---|---|
+| flat tagged enum (`DC_Empty \| DC_Byte \| …`) | yes — a C `enum` |
+| **arena**: index-addressed nodes (`{ ntag; left: U32.t; right: U32.t }`) | yes |
+| self-embedding record | **no** |
+
+The same error is also raised for a **type storing a `Type`** (an existential
+package) — so a polymorphic GADT cannot cross the boundary even when it is not
+recursive. Both causes report as `Error 368`; read the second sentence to tell
+them apart.
+
+### A function-valued **node** blocks extraction; a function **field** does not
+
+`iso` in a spec AST is `apply : a -> option b`, and a value of that type does
+not extract. But the distinction that matters is *where the function sits*:
+
+| where the function is | extracts? | emitted C |
+|---|---|---|
+| a `fn` **parameter** | **yes** | `bool (*f)(uint8_t)` |
+| a **field** of a flat struct | **yes** | `opt8 (*apply)(uint8_t)` |
+| a field of a **spec** AST node | no (the AST has no layout) | — |
+
+So "function-typed constructor breaks extraction" is **not** a blanket rule —
+check which of the three you have.
+
+A `Tot` function cannot be **called** from inside a Pulse `fn`. A machine that
+needs `apply` must **halt and hand the index back** to the caller, which makes
+the call. Budget one indirect call per `iso` leaf.
+
+### Do not widen `U8` to `U32` for extraction — `Error 368` via `Prims.int`
+
+```fstar
+U32.uint_to_t (U8.v b)   (* Error 368: the abstract type Prims.int has no C
+                            representation, in FStar.UInt8.v *)
+```
+
+Keep the value slot as `U8.t` and never widen inside extractable code. This is
+why a C-facing answer record carries `value: U8.t`, not `value: U32.t`.
+
+### The emitted C is hand-written quality — measured
+
+A `fn` whose `ensures` pins its result to a `Tot` `step` function extracts to
+straight-line C, and **`step` does not appear in the output at all**:
+
+```c
+Tie_leaf_r TiePulse_decode_byte_tied(uint8_t *b, uint32_t i) {
+  size_t j = (size_t)i;
+  uint8_t y = b[j];
+  return Tie_mk_leaf(true, y, (i + 1));
+}
+```
+
+Measured with Apple clang 21 `-O2`, `clock_gettime(CLOCK_MONOTONIC)`, batched to
+amortise loop overhead:
+
+| codec | ns/decode | vs hand-written C |
+|---|---|---|
+| `Seq Byte (Seq Byte (Seq Byte Byte))` | 1.158 | **1.00×** |
+| `Alt (Seq Byte Byte) (…)` (tag dispatch) | 1.009 | **0.99–1.00×** |
+| the same job via an arena/bytecode **interpreter** | 46.65 | **40×** |
+
+The gap is the point: a **compile-time-specialised** `fn` is as fast as C; an
+**interpreter over a runtime description** is 40× slower. Choose per use.
+
+### A `#lang-pulse` module: three facts that look like "Pulse is missing"
+
+1. `#lang-pulse` must be on the line **after** `module X`. Without it every
+   `fn` is `Error 168` (syntax error) — which reads exactly like "Pulse is not
+   installed".
+2. The stdlib **is** pre-checked (`lib/fstar/ulib.checked/`, plus
+   `pulse/pulse.checked`). A plain `--include $ulib` verifies a Pulse module; no
+   extra flags.
+3. `--codegen C` **cannot** verify in the same call (`Error 317`). Extraction is
+   a second step. `--already_cached Prims,FStar,Pulse.Nolib,Pulse.Lib,Pulse.Class,PulseCore`
+   is required, else F\* re-verifies the whole Pulse stdlib and appears to hang.
+
+### A `Tot` "semantics" function is the cheap way to tie C to the spec
+
+The pattern that costs **zero** runtime: write the leaf's meaning as a `Tot`
+function, pin the `fn`'s `ensures` to it, and prove soundness about the `Tot`
+function. The `fn` compiles to the same C either way, and there is no second
+copy of the logic to drift.
+
+Two traps found while doing it:
+
+- **Prove the tie is not vacuous**: mutate the `Tot` function and confirm the
+  `fn` fails (`Error 19`). A tie that stays green under that mutation is dead.
+- **`decode d s` is LEFT-ANCHORED.** A runtime decoder at cursor `i > 0` does
+  not agree with `decode d s`; it agrees with `decode d (slice s i (length s))`.
+  State the law slice-relative or it is **false**, not hard. A free cursor is
+  achievable — with the slice.
