@@ -10044,3 +10044,66 @@ and it makes the file verify.  A reader cannot tell it apart from a proof
 without grepping.  **If you cannot prove it in this session, leave it as a
 `sorry`-shaped comment naming the obligation, not as an `assume`** — a comment
 fails nothing, and it cannot be mistaken for progress.
+
+---
+
+## 136. A recursive definition's `_unfold` lemma may return a shape the consumer cannot use — state a BRIDGE lemma, and measure which lemmas are actually load-bearing
+
+Measured 2026-12-12 while closing a membership proof.  The lesson is really
+about **what to trust when a multi-step proof finally closes**: most of the
+steps were not doing anything.
+
+### The shape
+
+A library lemma proves a recursive `Tot` definition's equation at a variable
+position:
+
+    many_unfold d h s r
+      : Lemma (many d h s r == (if n = 0 then … else ([], r) :: concatMap (fun w -> …) (attach (decode d s))))
+
+The consumer needs `memP y (many d h s r)`, and the membership lemma it has is
+
+    concatMap_memP f l y : Lemma (memP y (concatMap f l) <==> ∃ x. memP x l ∧ memP y (f x))
+
+Citing `many_unfold` and then `concatMap_memP` **fails with `Error 19`** even
+though every hypothesis is in the context dump.  The `_unfold` lemma's body is
+a *literal* — the `fun w -> …` must be syntactically the `f` you pass to
+`concatMap_memP`, and the outer `([], r) :: …` must line up with `memP`’s two
+cases.  Definitional equality is not enough for SMT to orient it.
+
+### What fixes it
+
+A **bridge lemma** restating the unfold in the consumer's exact shape:
+
+    val p46' : unit -> Lemma (many d h s r == ([], r) :: L.concatMap g (attach (decode d s)))
+
+and then the membership goes through, with **`let l = attach (decode d s)` bound
+to a name** so both sides mention the same term.
+
+### The part that is the actual lesson: measure each step
+
+The proof that closed had **six** steps.  Deleting them one at a time:
+
+| step deleted | result |
+|---|---|
+| the bridge lemma `p46'` | **`Error 19`** — load-bearing |
+| `exists_intro … v2` | `Verified` — **not** load-bearing |
+| `v2_mem ()` | `Verified` — **not** load-bearing |
+
+Three of the steps looked essential (and the session's own notes *claimed* the
+`exists_intro` was the fix) and two were not.  **A proof that closes after you
+add a step tells you nothing about whether that step did anything** — the same
+trap §123 records for a differential that changed two things.
+
+**The rule:** when a multi-step proof finally closes, delete each step and
+re-run. Keep a step only if deleting it breaks the proof, and write the
+surviving reason down. A "fix" that was actually incidental becomes a false
+lesson in the next session's notes — this section was first written the wrong
+way round and had to be corrected before it was committed.
+
+### Companion, measured: `==` does not transport `memP` here
+
+`l1 == l2` does **not** give `memP y l1 <==> memP y l2` when the element type
+is a dependent pair with a `squash` field — equality there is target equality
+and the proof field blocks the transport.  So "rewrite with the equality you
+proved" is unavailable; carry the membership at the shape you need.
