@@ -10107,3 +10107,92 @@ way round and had to be corrected before it was committed.
 is a dependent pair with a `squash` field — equality there is target equality
 and the proof field blocks the transport.  So "rewrite with the equality you
 proved" is unavailable; carry the membership at the shape you need.
+
+---
+
+## 137. "I tried it and it failed" is not a refutation — the failure was a TYPE error you misread as TERMINATION, and the fix was naming the fold body
+
+Measured 2026-12-12, the same port as §133/§134/§136, second session on it.
+This one is about the *reporting*, not the proof: it is how a false negative
+got written into a plan as "the lead is refuted".
+
+### The false conclusion
+
+Two spellings of a `concatMap`-based recursive decoder failed.  Both failures
+were recorded as `Error 19` "Could not prove termination", and the plan was
+updated with **"`attach` is load-bearing for termination; the replacement lead
+is REFUTED."**
+
+**It was not.**  A third spelling verifies with 0 admits — the same witness
+record, the same `h`, the same `decreases n`, differing only in **the fold body
+being named**.
+
+### What actually happened
+
+| spelling | error reported | error actually produced |
+|---|---|---|
+| inline anonymous lambda as the `concatMap` body | claimed `Error 19` | **`Error 54`** — a *type* error on the record argument |
+| manual `h (fst z) n s (snd z) ()` | claimed `Error 173`, "the enrichment adds an argument" | `Error 173` — but the **`()` was the author's own bug**: it supplies the enrichment's extra argument by hand |
+
+Naming the body fixes the first:
+
+```fstar
+let rec many2b #a d h #n s r : Tot (list (list a & suffix n)) (decreases n) =
+  match n with
+  | 0 -> ([], r) :: []
+  | _ ->
+    let k (w: step_ws_t #a d s) : Tot (list (list a & suffix n)) =
+      step_mem w;                     (* makes memP an explicit fact in k's context *)
+      L.map (fun (xs: list a & suffix (w.sw_t).remaining) ->
+               (w.sw_x :: fst xs, suffix_trans w.sw_t (snd xs)))
+            (many2b d h w.sw_t.bytes (suffix_id w.sw_t.remaining w.sw_t.bytes))
+    in
+    ([], r) :: L.concatMap k (step_ws #a d #n s)
+```
+
+`Verified module`, 0 `admit` / 0 `assume val`.
+
+### The controlled experiment that should have been run FIRST
+
+Each variant differs in ONE thing — this is what turns "it failed" into a
+mechanism:
+
+| variant | membership field | `h` applied | result |
+|---|---|---|---|
+| named body, both present | yes | yes | **Verified** |
+| same, without an explicit `step_mem` | yes | yes | **Verified** |
+| record **minus** its `memP` field | **no** | yes | **`Error 19`** termination |
+| `h` **not** applied | yes | **no** | **`Error 19`** termination |
+
+So the requirement is: **`h` applied AND a `memP` fact in the fold lambda's
+context** (exactly §133 facts 1 and 2).  A dependent-pair `attach` supplies the
+fact one way; a record with a `squash`ed membership field supplies it another
+way, by **projection**, with no `hasEq` on the element type.  Both work.  The
+claim "`attach` is load-bearing" is therefore false; "a membership fact is
+load-bearing" is true.
+
+**Why this matters beyond this port:** the false conclusion would have closed a
+lead that is the only route around an unprovable `hasEq` obligation, and the
+next session would have trusted it.  A refutation is a *positive* claim and it
+needs a positive artifact.
+
+### The rule
+
+1. **Distinguish `Error 19` (the goal you meant) from every other code before
+   calling a spelling refuted.**  §125 already says this for probes; it applies
+   to `let rec` bodies too.  `Error 54` is a type mismatch; `Error 173` is an
+   argument-count mismatch that may be *your* extra `()`; only `Error 19` at the
+   goal you were attacking is the signal.
+2. **Before declaring a spelling impossible, try the *named* form.** F\*'s
+   elaboration of a higher-order argument differs materially from a named `let`
+   with an explicit `Tot` return type.  Anonymous-lambda and named-`let` are not
+   interchangeable, and the difference shows up as a *different error code*.
+3. **A failed attempt must be recorded as an artifact, not as prose.**  Here the
+   findings file described four decoder variants; the artifact contained none of
+   them, and two cited probe files were never backed up.  Per §135/§136 the
+   artifact is the evidence — **if the code is not in the file you kept, you
+   have not measured it.**
+4. **Write the negative controls.**  `Member field removed → Error 19` and
+   `h not applied → Error 19` are what make the surviving spelling a mechanism
+   rather than a lucky arrangement.  Without them, "it verifies now" is as
+   uninformative as "it failed then".
