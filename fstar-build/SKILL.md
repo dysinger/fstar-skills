@@ -1140,6 +1140,44 @@ So a Pulse module needs **no extra flags to verify**.  The four `--include`
 paths and `--already_cached` are needed only when you use
 `--no_default_includes`, or when extracting with `--codegen C`.
 
+### A record literal inside a Pulse `fn` body reports `Error 72` — build it via a top-level function
+
+**Measured 2026-12-12 (`v2026.12.06`), cost ~30 min.**  A Pulse `fn` whose body
+returns a `{ … }` struct literal fails:
+
+```fstar
+type r = { succeeded: bool; value: U8.t; next: U32.t }
+fn f (…) returns r { { succeeded = true; value = y; next = i } }   (* Error 72: Identifier not found: succeeded *)
+```
+
+The fix is a **top-level** constructor (a plain F\* `let`, outside the `fn`),
+which a `fn` body can call:
+
+```fstar
+let mk (ok: bool) (v: U8.t) (n: U32.t) : r = { succeeded = ok; value = v; next = n }
+fn f (…) returns r { mk true y i }                    (* OK *)
+```
+
+The same top-level `let mk … = { … }` **verifies fine** — only a record literal
+*inside a `fn` body* is Error 72.  This is the opposite of the Error 72 in §5's
+nix table (a missing `ulib` include); the message is identical, the cause is not.
+
+### Pulse `ensures` does NOT inherit the `requires` facts — re-state any bound the postcondition needs
+
+**Measured 2026-12-12.**  A postcondition that reads the input (`Seq.index s0 i`,
+`b.(j)`) needs the bound (`i < Seq.length s0`) **in scope**, but the `**` framing
+of an `ensures` sees only the heap, not the pure `requires`.  Re-state the bound:
+
+```fstar
+requires  A.pts_to b s0 ** pure (A.length b == Seq.length s0 /\ U32.v i + 1 <= A.length b)
+ensures   A.pts_to b s0 ** pure (A.length b == Seq.length s0 /\ U32.v i + 1 <= A.length b /\
+                                 r.value == Seq.index s0 (U32.v i))
+```
+
+Without the repeated bound, `Seq.index s0 (U32.v i)` is `Error 19` — *"expected
+type `i: nat{i < length s0}`, got `uint_t UInt32.n`"*.  Also: `U32.add i 1ul`
+needs `U32.v i < 4294967295` in scope (else `FStar.UInt.size (U32.v i + 1) 32`),
+so carry that bound too when the postcondition mentions the successor cursor.
 ### Backend enum (authoritative)
 
 > ⚠ **`--codegen` takes `C`, NOT `Custard`.**  The option's own help prints
