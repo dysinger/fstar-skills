@@ -1075,11 +1075,70 @@ uses `--no_default_includes`):
 - **Seed the `--cache_dir`** with pre-verified `*.checked` or Error 317
   ("Expected Prims to be already checked") fires.  The three sources are
   (a) `$FSTAR_CHECKED/*.checked` (the `fstar-checked` flake input, exported as
-  `FSTAR_CHECKED` by the flake devShell; the Makefile's `--include $(FLIB)/ulib`
-  dir has **no** `.checked`), (b)
+  `FSTAR_CHECKED` by the flake devShell), (b)
   `$(fstar.exe --locate_lib)/pulse/common.checked/*.checked`, and (c)
   `$(fstar.exe --locate_lib)/pulse/pulse.checked/*.checked`.  Copy all three
-  into the cache dir — ~517 files; `Prims.fst.checked` only exists via (a).
+  into the cache dir — ~517 files.
+
+  > **Corrected 2026-12-12 — the old parenthetical here said the
+  > `$(FLIB)/ulib` dir "has **no** `.checked`" and gave that as the reason you
+  > need (a).  It is literally true and it misled a whole session:** the cache
+  > is a **sibling directory**, `$(FLIB)/ulib.checked/` — 377 files, present in
+  > the F\* derivation (`stage3/Makefile` `install:`), and named in
+  > `$(FLIB)/fstar.include` alongside `ulib` and `pulse`.  So an F\*
+  > **without** `--no_default_includes` finds it automatically and re-verifies
+  > nothing.  Measured: a ~1,500-line spec module verifies from cold in **2.3 s**.
+  > You only need to seed a `--cache_dir` by hand when you pass
+  > `--no_default_includes` **and** `--cache_checked_modules`.
+
+
+### A Pulse module without `#lang-pulse` reports `Error 168`, which looks like "Pulse is not installed"
+
+**Measured 2026-12-12, and it cost a whole day.** A module whose first lines are
+
+```fstar
+module T
+open Pulse
+fn my_id (x: U32.t) returns U32.t { x }
+```
+
+fails with:
+
+```
+* Error 168 at T.fst(4,2-4,2):
+  - Syntax error
+```
+
+That message names a **syntax** error, so the natural reading is "the Pulse
+extension did not load" or "this toolchain has no Pulse" — and a session that
+reads it that way will go looking for a missing transpiler that does not
+exist.  `fstar.exe` parses Pulse natively; there is no separate `pulse2fstar`
+executable.
+
+**The fix is one line, on the line after `module X`:**
+
+```fstar
+module T
+#lang-pulse      (* <-- required; without it every `fn` is Error 168 *)
+```
+
+**How to tell it apart from the other `Error 168` causes** (a `total` keyword,
+a `;` before `#pop-options`, a stray `(*`): this one always points at the `fn`
+keyword, and only in a module that uses Pulse syntax.
+
+**A second consequence, worth knowing:** the plain
+`fstar.exe -c --include $(fstar.exe --locate_lib)/ulib` that a spec-tier
+derivation runs **also verifies a Pulse module**, because
+`lib/fstar/fstar.include` lists `ulib`, `ulib.checked` and `pulse`.  Measured:
+
+```
+fstar.exe -c --include "$ulib" --include . M.fst
+  ->  Verified module: M
+```
+
+So a Pulse module needs **no extra flags to verify**.  The four `--include`
+paths and `--already_cached` are needed only when you use
+`--no_default_includes`, or when extracting with `--codegen C`.
 
 ### Backend enum (authoritative)
 
