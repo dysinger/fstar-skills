@@ -9861,6 +9861,25 @@ those sites, or make the argument explicit throughout — measured, both, across
 
 ---
 
+### CONFIRMED 2026-12-12, the other direction of the same port
+
+§132's prediction was re-tested when the *Lean* tree was brought up to parity
+with this F\* one.  Every item above held, and one more thing is now recorded on
+the Lean side rather than here:
+
+- F\*'s `suffix_*` projection bundle (above) has **no Lean counterpart and needs
+  none** — Lean's `bytes : Bytes remaining` carries the length in the type, so
+  `suffix_hbytes` is what `rfl` gives Lean for free.  "F\* has five lemmas Lean
+  lacks" is the carrier, not divergence; do not port them back.
+- The **reverse** asymmetry is much larger: Lean needs ~800 lines of `Nat`/`Fin`
+  `cast` lemmas before its first law closes, because `splice`/`prepend` carry a
+  `Nat` equality in a `cast` while `Seq.append` carries none.  That cost lives in
+  the `lean` skill (§9 there) — the point for an F\* reader is that **F\* is the
+  cheap side of this transport, not the expensive one.**  A port from Lean to F\*
+  deletes a lemma library; a port from F\* to Lean grows one.
+
+---
+
 ## 133. Porting a Lean `WellFounded.fix` decoder: the well-foundedness witness must reach the fold lambda, and F\*'s `.attach` equivalent is a dependent pair — which buys termination and costs the law
 
 Measured 2026-12-12, porting a `WellFounded.fix`-based repetition decoder from a
