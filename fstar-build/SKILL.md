@@ -1745,3 +1745,118 @@ instantly with `wrong argument given to option 'codegen'` — but inside a
 derivation that failure surfaces only *after* the long verify stage, so it
 reads as yet another hang.  Get the extraction command right and tested
 outside the derivation first.
+
+## 22. A two-language parity claim must be DATA, and the checker must read the data
+
+Measured 2026-12-12, in a repo that keeps an F* and a Lean implementation of the
+same library side by side.  The owner's instruction was *"the same concepts, the
+same types, same combinators, same naming, and the same proofs in both"* — and
+three sessions in a row reported "parity" while it was false.
+
+### The failure, in three layers
+
+**Layer 1 — a plan document contradicted itself about one name.**  A row in the
+shared contract said both *"the target name is `many`"* and *"`many` = Lean
+`decodeRepeat`"*.  A session read the second and shipped `many` in F* and
+`decodeRepeat` in Lean.  **Prose cannot be diffed against two source trees.**
+
+**Layer 2 — the fix looked right and was reported as such.**  The session then
+put both names in one table, side by side, labelled "parity".  **The two names
+in one row were the tell and nobody read it.**  An owner caught it by reading.
+
+**Layer 3 — the check written to prevent it did not read its own input.**  The
+table lived in one file; the checker carried a **hard-coded Python list** of the
+same rows.  Two copies of the truth.  They drifted inside a single commit: the
+table said Lean lacked a lemma that the same commit had added.
+
+### The rules
+
+1. **The dictionary is data and it is the checker's input.**  One markdown table
+   of `concept | Lean name | F* name | grade`; the checker **parses it** and
+   greps both trees.  A second copy of the rows is the bug.
+2. **A row may say `\*(missing)\*`.**  A row that still says missing after the
+   code arrives is **STALE** — and a stale row is a **false claim about the
+   code**, so it is a **FAILURE, not a warning**.  Measured: a warning version
+   exited 0 and the false row would have shipped twice.
+3. **A recognised table row that names no declaration is a FAILURE.**  Measured:
+   an invented row appended to a table was never parsed and never reported.
+   Silence is not coverage.
+4. **Fail a parser that matches nothing.**  `parsed 0 rows` → exit 1, never a
+   vacuous pass.
+5. **The only permitted naming difference is CASE**, plus a genuinely
+   inexpressible signature, and each `CLOSE` row must cite the compiler error
+   that forces it.  *"I did not get to it"* is not such a citation.
+6. **A green build is not parity.**  `checks.<pkg>` runs each prover's own
+   proofs plus formatting and never compares the trees.  The claim is the
+   checker's `exit 0` **quoted with its count**.
+7. **Mutation-test the checker before trusting it.**  Measured matrix that a
+   good one should pass: baseline GREEN; a renamed decoder RED; a stale row RED;
+   an invented row RED.  The `run.sh`-style linter rule in the same repo had
+   drifted the other way — it **rejected correct code** (a new, legitimate
+   `run.sh`) because the name it forbade became a live one.  Add a `--selftest`
+   that runs every rule both ways: fires on the retired spelling, silent on the
+   current one.
+
+### Wiring
+
+Make it a **derivation folded into the package check**
+(`extraChecks = [ … parity … ]` in the flake's per-package table), so it runs
+with the package and cannot be forgotten.  Measured: **renaming the decoder in
+one tree failed the derivation**; restoring it built.  That is the only evidence
+that the gate is doing anything.
+
+## 23. Benchmarking extracted C: four ways the number is fiction
+
+Measured 2026-12-12 while building a benchmark for an extracted-C byte codec.
+Every one of these produced a **plausible, printable number that was wrong**,
+and each was caught only by checking the artifact.
+
+### 1. A local accumulator read after the loop
+
+```c
+uint64_t digest = 0;
+for (int i = 0; i < N; i++) { digest += op(i); }
+g_sink += digest;                 /* WRONG: every iteration but one is dead */
+```
+The optimiser deletes them and the row reports **0 ps**.  Accumulate into a
+`volatile` **global inside the loop**.  Measured: every row read `0 ps` until
+this changed.
+
+### 2. A loop-invariant operation
+
+`op` that does not depend on the loop counter is hoisted **out** of the loop
+entirely.  Measured on the same file.  Pass the counter into the op:
+`one_round(name, OP)` where `OP(bb)` uses `bb`.
+
+### 3. A compile-time-constant input — the subtlest one
+
+The row read the byte at a **literal** index, chosen because that index held
+the value the predicate accepts.  Result: the extracted assembly contained
+**zero byte loads** (`grep -c ldrb` → 0) and the comparison was between two
+differently folded programs.  It reported **2.49×**; the honest figure was
+**1.24×** after passing a varying cursor.  **This was an instrumentation
+artifact reported as a property of the extracted code.**
+
+**The check:** `cc -O2 -S`, then count the loads the source implies.  A row that
+reads a byte whose assembly has no `ldrb` is measuring the optimiser.
+
+### 4. A baseline that folds differently from the extracted side
+
+A `static inline` baseline with a **known** predicate folds it away.  If the
+extracted `fn` takes a function **pointer**, the two are not doing the same job
+— so that row's ratio is not about the extractor.  State it, or make both sides
+opaque.
+
+### The method that survives
+
+Ported from a sibling project's benchmark rather than invented: **alternate**
+the two binaries so a load spike hits both; take the **minimum over runs** (noise
+only ever *adds* time); check the two drivers' **sinks agree BEFORE believing any
+ratio** (if they differ, they do different work); **refuse to print a ratio** for
+a round under the clock resolution.  And: *"a benchmark that passes without
+printing is not evidence."*
+
+### What a leaf benchmark is not
+
+Benchmarking four leaf `fn`s says nothing about composites.  Say so in the file,
+or a reader will take the number as the whole library's.
