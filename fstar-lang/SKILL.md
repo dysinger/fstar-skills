@@ -311,6 +311,52 @@ claimed a `{| d |}` field "cannot be a constructor field / Error 175" — that w
 **false**; the real behaviour is that the *pattern* needs the explicit `#_ #dd`
 args, `Pure _ _` being `Error 96: Insufficient pattern arguments`.)
 
+**But a `{| d |}` field is only half of Lean's `[instance]`-style signature: F\*
+can DECLARE it and cannot CALL it.**  This cost three attempted grades on the
+`codec` parity work before it was measured, so it is written down here.
+
+```fstar
+(* DECLARATION: verifies.  `Pure x` instance-fills with no dictionary named. *)
+let optional_leanish (#a: Type) (#d: deq (option a)) (x: option a) : codec (option a) =
+  Pure x
+
+(* CALL at a CONCRETE type: FAILS. *)
+let use1 (x : option bool) : codec (option bool) = optional_leanish x
+(*                                                 ^ Error 66 *)
+```
+
+| | Lean | F\* |
+|---|---|---|
+| declaration | `[DecidableEq α]` | `{| d : deq a |}` — **expressible** |
+| call at a **variable** type | `optional p` | `optional d p` — the caller must name it |
+| call at a **concrete** type | `optional p` | **`Error 66`** — un-inferable |
+
+The round-bracket workaround (`optional_leanish _ x`) fails identically
+(`Error 66` on the `_`).
+
+**So a class-instance binder on a function is NOT Lean's instance argument.**  If
+a signature must be callable without naming the dictionary, the dictionary has to
+be an **explicit parameter** — which is what the shipped `codec/fstar` `Pure`
+does (`FStar.Class.Eq.deq a` as a plain field, threaded by the caller).
+
+**Two traps around this, both measured:**
+
+1. **A probe at a concrete type with the instance in the same module proves
+   nothing about a polymorphic caller.**  The earlier "F\* can express Lean's
+   signature" evidence was exactly such a probe (a `Pure x` at `UInt8`, with
+   `deq_u8` declared beside it).  The question that decides anything is what a
+   **caller** writes.
+2. **`Error 228` and `Error 66` are different claims.**  `Error 228` (cannot
+   solve a typeclass constraint) here came from a *malformed* probe and was cited
+   as "the signature is unspellable".  `Error 66` cannot solve a constraint *at
+   the application site* and says "the call cannot be resolved".  Only the second
+   was true.  When a probe fails, check the failure MODE before quoting it.
+
+**Defining a generic instance does not fix it either**: try
+`instance deq_option (#a: Type) (d: deq a) : deq (option a) = ...` and you get
+**`Error 72`**.  F\*'s `instance` cannot be generic over a class the way a Lean
+`instance [DecidableEq α] : DecidableEq (Option α)` can.
+
 ---
 
 ## 6. Concrete Syntax (Desugaring)

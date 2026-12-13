@@ -1860,3 +1860,84 @@ printing is not evidence."*
 
 Benchmarking four leaf `fn`s says nothing about composites.  Say so in the file,
 or a reader will take the number as the whole library's.
+
+---
+
+## 24. A ratio is not a measurement until the two arms differ in the INSTRUCTION STREAM
+
+Measured 2026-12-13, pricing the indirect-call cost of a function-valued
+constructor (`iso`) in a codec.  §23's four traps are about the *op* being
+deleted or hoisted.  This one is different and worse: **the op runs, the number
+is plausible, and the comparison is between two copies of the same code.**
+
+### The failure
+
+The benchmark had three arms — DIRECT (call the function by name), INDIRECT (call
+it through a function pointer stored in a struct), and FREE (no call).  It
+reported
+
+```
+ratio indirect_over_direct 0.9940
+ratio indirect_over_free   1.0020
+```
+
+i.e. "indirection is free", which was the expected answer.  **It had measured
+nothing.**  Clang had inlined the DIRECT arm's call *and* devirtualised the
+INDIRECT one, so all three arms compiled to one loop and the ratio was 1.0 against
+itself.
+
+Made honest with `-fno-inline` and an opaque read, the same code reports
+
+```
+ratio indirect_over_direct 1.01-1.02     (14 runs)
+ratio indirect_over_free   1.42          (the control)
+```
+
+— one call per byte costs **~42%**, and the *indirection* is **~1%** of that.  The
+conclusion survived, but the first number was worthless.
+
+### Why it is dangerous, specifically
+
+**The wrong answer agreed with the expected answer.**  Nothing in the result asks
+to be checked: you got what you predicted, so you ship it.  Compare §23's traps,
+which produce `0 ps` or an obviously absurd figure and therefore announce
+themselves.  A collapsed comparison reports `1.00×`, which is a *believable*
+number, and `1.00×` is also the honest answer in many real cases.
+
+### The fix: assert the arms' code shapes, in the runner
+
+Check the **disassembly** before printing a number, and **fail (non-zero) if the
+shapes are not the ones the measurement needs**:
+
+```bash
+clang -O2 -std=c11 -fno-inline -S -o /tmp/x.s the_bench.c
+# aarch64: bound call = `bl`, unbound = `blr`; x86-64: `call` vs `call *%r`
+body() { sed -n "/^_$1:/,/\.cfi_endproc/p" /tmp/x.s; }
+body run_direct   | grep -qE '\sbl\s+_apply_impl' || { echo "direct not bound"; exit 1; }
+body run_indirect | grep -qE '\sblr\s'             || { echo "indirect not unbound"; exit 1; }
+body run_free     | grep -qE '\s(bl|blr)\s'        && { echo "free has a call"; exit 1; }
+```
+
+**Prove the assertion bites, with two mutations** (both measured here, both
+REFUSED with exit 1): drop `-fno-inline`; and make the INDIRECT arm call the
+function directly.  Without that, the assertion is decoration.
+
+### Three sub-traps found getting there
+
+1. **`-fno-inline` is load-bearing and is not a style preference.**  A `static`
+   function whose address is taken is *still inlined at a direct call*, and an
+   indirect call through a struct whose single possible value the compiler can see
+   is *still devirtualised*.
+2. **`noipa` is a GCC attribute; clang ignores it** and prints
+   `unknown attribute 'noipa' ignored` — then inlines anyway.  Use the compiler
+   flag both honour, and assert the result rather than trusting the flag.
+3. **Disassembly mnemonics are per-architecture.**  On `aarch64-darwin` a grep for
+   `call` returns **zero** call sites — because ARM spells it `bl`.  "0 call
+   sites in main" read as "it was inlined" and was simply the wrong mnemonic.
+   Check `uname -m` before writing the grep, or accept both spellings.
+
+### Generalised
+
+**A performance claim is a claim about two program texts.  Print the evidence that
+they differ in the way you claim, in the same run that prints the ratio** — the
+same discipline §23's *sink agreement* applies to values, applied to code.
