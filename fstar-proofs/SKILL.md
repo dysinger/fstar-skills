@@ -10419,3 +10419,25 @@ recursion in a `Tot` function and **pin** the `fn`'s `ensures` to that function'
 result.  One semantics, and a mutation in the `Tot` function breaks the `fn`'s
 proof by construction rather than by a second copy drifting.
 
+
+## 147. `Error 228` "Expected a term with a non-informative type" is Pulse's
+
+Measured 2026-12-14: in a `#lang-pulse` `fn`, a `let`-bound expression that
+reads an `erased` value (a `seq` ghost, `s0`) — even through a `Tot` function
+that takes `seq U8.t` — is **`Error 228`** at the `let`.  The message names the
+expected type, not the cause; the cause is that the RHS is not allowed to depend
+on the ghost in a runtime bind.  Workaround: `GTot` spec function named only in
+the `ensures`, `assert (pure (x == spec s0 i))` for the link, runtime value from
+pulse reads.  (Not the typeclass `Error 228` from the Lean-port notes — same
+number, different checker.)
+
+## 148. Resolving `invariant` goals from pulse conditions
+
+A Pulse `while` condition `let f = R.(!fuel); U32.gt f 0ul` reaches the body as
+`true == (U32.gt fv 0ul)` — SMT has the equation, not the conjunct.  Goals that
+need the conjunct (`fv > 0` for `U32.sub fv 1ul`'s bound, or `spv < n` for
+`U32.add spv 1ul`) fail `Error 19` unless the fact is *derivable from a total
+function*: write the update as a clamp (`inc_le v n` with `v < n` → `add v 1`
+else `v`), or put the guard on the invariant as `v <= n` and the update as the
+clamp.  Measured on a stack-pointer increment: `sp := U32.add spv 1ul` under
+`spv <= n_nodes` → `Error 19`; `sp := inc_le spv n_nodes` → verifies.

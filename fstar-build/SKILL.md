@@ -1971,3 +1971,99 @@ Measured 2026-12-14 (a two-tree codec conformance table; the Lean twin is the Le
 - **A golden-file driver must print its denominator** (`rows read; tree A n/n;
   tree B n/n`) and a missing golden file must FAIL (`--self-test` exits 1):
   a row read by a regex/split that returns `[]` passes green.
+
+## 26. Pulse `while` loops that EXTRACT: the invariant idioms (measured 2026-12-14)
+
+Measured on a verified Pulse module (F* 2026.12.06, Custard `--codegen C`), a
+whole-decode driver over an **index-addressed arena** (`inode = { ntag; left;
+right; payload }`), a caller-owned stack array, and the general `ans a` answer.
+Every probe here verified (`fstar.exe -c --report_assumes error`, 0 admits)
+before extraction was attempted.
+
+**The loop shape that works** (copy it):
+
+```fstar
+let inc_le (v n: U32.t) : U32.t =            (* TOTAL clamp — the invariant can unfold it *)
+  if U32.lt v n then (if U32.lt v 4294967294ul then U32.add v 1ul else v) else v
+
+fn run (nodes: A.array inode) (n_nodes: U32.t) ... : ans U8.t
+{
+  let mut pc: U32.t = 0ul;
+  let mut fuel: U32.t = n_nodes;
+  let mut acc: ans U8.t = mk_fail 0ul;
+  while (let f = R.(!fuel); U32.gt f 0ul)          (* ref read in a `let` in the condition: OK *)
+    invariant exists* (pcv fv: U32.t) (av: ans U8.t) (sn': Seq.seq inode).
+      R.pts_to pc pcv ** R.pts_to fuel fv ** R.pts_to acc av ** A.pts_to nodes sn' **
+      pure (U32.v pcv <= U32.v n_nodes /\ U32.v fv <= U32.v n_nodes /\
+            A.length nodes == Seq.length sn' /\ U32.v pcv < A.length nodes)
+    decreases (U32.v !fuel)                        (* the variant is ghost: 0 C cost *)
+  {
+    let fv = !fuel; let pcv = !pc;
+    let jc = Sz.uint32_to_sizet pcv;
+    let nd = nodes.(jc);                            (* array element read: okay *)
+    acc := mk_ok nd.payload pcv;                    (* ref write of a record: okay *)
+    pc := inc_le pcv n_nodes;                       (* increment via a TOTAL clamp *)
+    fuel := U32.sub fv 1ul
+  };
+  !acc
+}
+```
+
+Emits a plain `while (fuel > 0) { … nodes[jc] … }` with `nodes[jc]` a single
+load and no call.
+
+### What FAILS in the invariant, and why — all `Error 19`
+
+1. **`sp := U32.add spv 1ul` under the invariant `U32.v spv <= U32.v n`** — the
+   re-established goal is `U32.v (U32.add spv 1ul) <= U32.v n`, which needs
+   `spv < n`, which `<=` does not give.  (An invariant `spv < n` with `add` is
+   *false* at the last iteration.)
+2. **The `if` branch that picks a new value**:
+   `let ok = U32.lt spv n in if ok then { sp := U32.add spv 1ul } else { sp := spv }`
+   yields a *ghost conditional* `_sp' == (if ok then add spv 1 else spv)` plus
+   `cond == true`; SMT does **not** case-split `cond == true`, so it cannot
+   derive the conjuncts about `_sp'`.  **Never let a loop-carried value come out
+   of an `if` when the invariant must prove a fact about it** — write the update
+   as a total function (a clamp), or keep `ref :=` inside the branches (the
+   literal branch value then carries the `cond == true` fact).
+3. **An array write inside an `if` branch** whose invariant mentions the array's
+   ghost sequence: the branch's `pure (s' == upd s j v)` is conditional the same
+   way.  **Write at a clamped index unconditionally** (`clamp_idx spv n_stack`,
+   verified) or design the invariant so the goal does not need the conditional
+   fact.
+4. **`decreases (7 - U32.v kzv)` with a ref convention** — the variant is a
+   `Pure` term over the refs; the working form is `decreases (U32.v !fuel)` with
+   `fuel` a `U32.t` ref (not a `let mut k = 0ul` whose type binder gets confused
+   with the ref name).
+
+### A `Tot` step over the ghost `seq` is an `ensures`-only device
+
+- **`let x = step s0 i` where `step : seq U8.t -> nat -> U32.t`** (a `Tot`
+  function over the ghost sequence, with `length`/`index` inside) is
+  **`Error 228`** ("Expected a term with a non-informative (e.g., erased)
+  type") — the call reads the erased `s0`, so the bound `let` is rejected.  This
+  happens outside loops too (a non-loop `fn` with `let x = Seq.index s0 0` is
+  the same error).
+- **If that call's result reaches the `ensures`** (the `fn`'s postcondition) the
+  extractor fails **`Error 368`** — `Prims.int` in `FStar.Seq.Base.length` /
+  `Prims.op_Less`, or `Prims.list@uint8` if the `seq` parameter is made
+  non-erased.  So a `seq` parameter must stay `#s0 : erased (Seq.seq U8.t)`
+  (a non-erased `(s: seq U8.t)` parameter is itself `Error 368`
+  `Prims.list@uint8` at extraction).
+- **The shape that works**: mark the spec function `GTot` (it never extracts),
+  mention it **only in the `ensures`**, compute the runtime value from Pulse data
+  (`b.(j)`, `nodes.(j)`, refs), and link them with `assert (pure (y == Seq.index
+  s0 i))` inside the body.  Measured: a `fn` whose `ensures` is
+  `pure (r == leaf_step nd s0 i)` (with `leaf_step : inode -> seq U8.t -> U32.t
+  -> GTot (ans U8.t)`) and whose body does `let y = b.(j); assert (pure (y ==
+  index s0 i)); mk_ok y (add i 1)` verifies and extracts to a 3-line function.
+- **Function-valued fields of arena nodes work**: a `noeq type inode = { …;
+  apply: (U8.t -> Tot (option U8.t)); pred: (U8.t -> Tot bool) }` extracts with
+  `option__uint8 (*apply)(uint8_t)` and a `fn` that reads `nodes.(j)` and calls
+  `nd.apply x` verifies and extracts (indirect call).  So an `iso` node does not
+  need a caller-assisted halt; only the *polymorphic* spec AST does.
+- **A `fn` may take a function parameter** (`ap: U8.t -> Tot (option U8.t)`) and
+  its answer may be a polymorphic record `ans a = { ok: bool; value: option a;
+  next: U32.t }` — both verify and extract (the answer struct is monomorphised
+  `ans__uint8`, with Custard Warning 377: the generated specialization name is
+  part of the interface).

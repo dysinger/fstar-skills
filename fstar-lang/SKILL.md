@@ -921,3 +921,37 @@ Two traps found while doing it:
   not agree with `decode d s`; it agrees with `decode d (slice s i (length s))`.
   State the law slice-relative or it is **false**, not hard. A free cursor is
   achievable — with the slice.
+
+---
+
+## 17. Pulse `fn` bodies: what the checker accepts and what it does not (measured 2026-12-14)
+
+- **A `let x = <pure call over an erased seq>` is `Error 228`** — "Expected a
+  term with a non-informative (e.g., erased) type".  This is not about loops:
+  `let x : U32.t = step_i s0 0` with `step_i : seq U8.t -> nat -> U32.t`
+  fails anywhere in a `fn`.  A `GTot` function over the ghost seq is only usable
+  in the `ensures` (and inside `assert (pure …)`); compute runtime values from
+  pulse reads (`b.(j)`, `nodes.(j)`, refs).
+- **A non-erased `(s: seq U8.t)` parameter makes the module verify but the
+  extraction fail** `Error 368 Prims.list@uint8` (a `seq` is a list in the
+  extractor).  Keep `#s0 : erased (Seq.seq U8.t)` and `A.pts_to b s0`.
+- **`let x = if c then a else b; r := x` inside a loop yields a ghost
+  conditional** `x == (if c then a else b)` and `c == true`; SMT does not
+  case-split `c == true`, so invariant goals about `x` fail (`Error 19`).  Use
+  a total function (a clamp) or assign the literal inside each branch.
+- **`while (let v = !r; cond v)`** and **`decreases (U32.v !r)`** (the ref is a
+  `U32.t` ref) both verify; the variant is ghost (0 C cost).
+- **`match o { Some v -> { … } None -> { … } }`** is the working syntax for a
+  `match` in a `fn` body over `option` (braces around each branch, not `->`
+  alone).  A bare `->`-style `match` is `Error 168`.
+- **A record literal in a `fn` body** (`{ ok = true; … }`) is `Error 72`;
+  build it through a top-level `let mk … = { … }` and return `mk …` (or a
+  `match` arm with `{ mk … }`).
+- **`U32.add` inside a pure helper called from a `fn`** needs its own
+  overflow guard (e.g. `if U32.lt v 4294967294ul then U32.add v 1ul else v`):
+  the SMT context in the `fn` body does not carry `v < 2^32-1`.
+- **`U32.v i < Seq.length s0` does not follow from `U32.v i < A.length b`**
+  until the `A.length b == Seq.length s0` conjunct is *in the same `pure`
+  conjunction* (a `requires` written as `A.length b == Seq.length s0 /\ …`
+  is fine; the bounds read `j = US.uint32_to_sizet i; b.(j)` needs the fact in
+  scope at the `b.(j)` site).
