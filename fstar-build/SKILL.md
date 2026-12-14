@@ -1941,3 +1941,33 @@ function directly.  Without that, the assertion is decoration.
 **A performance claim is a claim about two program texts.  Print the evidence that
 they differ in the way you claim, in the same run that prints the ratio** — the
 same discipline §23's *sink agreement* applies to values, applied to code.
+
+## 25. Conformance golden tables in F*: `assert_norm` on concrete projections, not on records
+
+Measured 2026-12-14 (a two-tree codec conformance table; the Lean twin is the Lean skill §20).
+
+- **A row is a `Lemma (decode d s == <literal>)` whose body is
+  `assert_norm (decode d s == <literal>)`** — `decode` at a *concrete* `d` and a
+  *concrete* `s` norm-reduces.  Keep the statement and the `assert_norm` the
+  same term; the module then verifies in ~2 s.
+- **Do not try to compare `suffix` records by `==` in `assert_norm`.**  Compare
+  the *observable*: `suffix_consumed r` (a `nat`) for decode answers, `Seq.index
+  e i` + `Seq.length e` for encode bytes.  A record equality with squash fields
+  does not reduce.
+- **`assert_norm` will not reduce a `let`-bound value, and inside a statement it
+  is `Error 12`** — use it in the lemma body only, and spell the concrete
+  literal, not a `let`.
+- **An encoder can emit an explicit empty suffix** (`Seq.append … Seq.empty`)
+  for a derived combinator, so the literal `Some s1` is NOT the `assert_norm`
+  shape: state the raw `Some (Seq.append (Seq.append Seq.empty (Seq.create 1 7uy)) Seq.empty)`
+  via `assert_norm`, then the clean `Some s1` via
+  `Seq.append_empty_l`/`_r`.  Measured: the clean form alone is `Error 19`.
+- **Per-row mutation** (a golden-table gate): one probe module per row, the
+  mutation applied to a *definition-only* copy of the decoder module (split the
+  file before its first lemma; the mutant then verifies alone and writes a fresh
+  `.checked`), `rm -f <probe>.fst.checked` before each row (a stale `.checked`
+  makes a probe green — measured: it silently reused the previous run's
+  result).  A per-file red says nothing about the other rows.
+- **A golden-file driver must print its denominator** (`rows read; tree A n/n;
+  tree B n/n`) and a missing golden file must FAIL (`--self-test` exits 1):
+  a row read by a regex/split that returns `[]` passes green.
