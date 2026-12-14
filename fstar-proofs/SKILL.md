@@ -10215,3 +10215,153 @@ needs a positive artifact.
    `h not applied → Error 19` are what make the surviving spelling a mechanism
    rather than a lucky arrangement.  Without them, "it verifies now" is as
    uninformative as "it failed then".
+
+## 138. An existential's WITNESS reaches the goal only through `forall_to_exists`, not `exists_elim`
+
+**The problem.**  You have `h : squash (exists x. p x)` and the goal is
+`exists x. q x` where `q` is about *the same witness* — you must use `x` twice,
+once to get `p x` and once to exhibit it in the goal.
+
+```fstar
+(* Does NOT work: the continuation's goal cannot mention the witness *)
+C.exists_elim goal #a #p h (fun (x: a{p x}) -> ...)   (* goal : prop, fixed *)
+```
+
+`C.exists_elim`'s continuation is `x:a{p x} -> GTot goal`, and `goal` is a
+*closed* `prop` with no `x` in it.  So a later `C.exists_intro q t` has no `t`
+to unify with — the witness was abstracted away the moment you entered the
+continuation.  The symptom is an open existential goal that looks exactly like
+the one you started with.
+
+**The mechanism.**  State the whole rule instead:
+
+```fstar
+let elim_keeps (#a: Type) (p q: a -> prop)
+               (h: squash (exists (x: a). p x))
+               (f: (x: a) -> Lemma (requires p x) (ensures q x))
+  : Lemma (ensures (exists (x: a). q x)) =
+  C.forall_to_exists #a #p #(exists (x: a). q x)
+    (fun (x: a) -> C.impl_intro #(p x) #(exists (x: a). q x)
+                     (fun (hx: squash (p x)) -> (let _ = f x in C.exists_intro q x)));
+  h
+```
+
+`C.forall_to_exists` is `(forall x. p x ==> r) ==> (exists x. p x) ==> r`, so with
+`r := exists x. q x` the witness flows into the goal.  This is the same idiom
+`memP_pdprod_go_intro` uses (`forall_intro` + `move_requires`).
+
+**Measured, not argued:** with `exists_elim` the goal stayed open (`Error 19`);
+with `elim_keeps` it closed.  Use this whenever a lemma's conclusion is
+`exists` and the body needs the witness for a second fact.
+
+## 139. Inside a `match` arm, the scrutinee equality is NOT a usable rewrite — state the goal over the DESCRIPTION
+
+**The trap.**  Proving a lemma by `match d with | D1 a b -> ...`, the goal
+mentions `d`, but every helper you have concludes about `D1 a b`:
+
+```fstar
+match d with
+| S.Seq #ca #cb d1 d2 ->
+    assert (S.Seq d1 d2 == d);   (* this PROVES *)
+    helper ...                    (* still Error 19: the goal says `decode d` *)
+```
+
+`assert (S.Seq d1 d2 == d)` succeeds, and is still useless: the goal's
+`decode d` does not get rewritten to `decode (S.Seq d1 d2)`.  Adding more
+asserts does not help.
+
+**The fix — parameterise the helper by the description, not its constructors:**
+
+```fstar
+(* not: let seq_goal (#ca #cb) (d1: codec ca) (d2: codec cb) ... *)
+let seq_goal (#a: Type) (d: S.codec a) ... : prop = ... S.decode d ...
+```
+
+Then inside the arm you pass `d` — the goal's own description — so the helper's
+conclusion is *literally* the goal.  No rewrite is needed because there is
+nothing to rewrite.
+
+**Why this is easy to miss:** the constructor-parameterised version is the
+natural first spelling (it is how you think about the case), and it works fine
+as a standalone lemma.  It only fails at the point of use, inside the `match`.
+
+## 140. F*'s `==` needs no `deq`; `=` does — and that decides whether a lemma is polymorphic
+
+**The fact.**  For `x : option (a & nat)` with `a` an abstract `Type`,
+`x = Some (v, c)` requires `deq (option (a & nat))` and fails with
+`Expected type Prims.eqtype got type Type0`.  `x == Some (v, c)` needs nothing.
+
+**Where it bites.**  Porting a Lean lemma that spells its hypothesis
+`decodeOne d a i = some (x, c)` — Lean's `=` is `Prop` equality and needs no
+instance, so the statement is unconditionally polymorphic on the Lean side.  In
+F* the faithful transliteration with `=` is *not* polymorphic, and adding a
+`deq a` requirement narrows the lemma for no reason.  Write `==`.
+
+This is the same class as the `pure` dictionary row: a spelling that compiles
+for a concrete type and silently restricts a general one.
+
+**Corollary, also measured:** a hypothesis that mentions `length s - i` needs
+`i <= length s` stated explicitly — `nat` subtraction is truncated, so SMT
+cannot derive the bound you meant, and the goal becomes ill-typed rather than
+merely unproved.
+
+## 141. A pointwise equality does NOT give a `seq` equality — prove the extensionality step as its own lemma
+
+**The trap.**  You prove `forall (k: nat{k < n}). f k == g k` and expect
+`f == g` to follow by SMT.  It does not (measured: `Error 19`).  `Seq.seq` is
+abstract; equality of sequences is a separate proposition from pointwise
+agreement, even at equal lengths.
+
+**The step you need, spelled out:**
+
+```fstar
+Seq.Base.lemma_len_slice s m n;                       (* length of the slice *)
+Seq.Base.lemma_eq_intro f g                            (* pointwise -> == *)
+```
+
+Have both the length fact and the pointwise fact in scope **before** calling
+`lemma_eq_intro`, and mind which direction `lemma_index_slice` gives you: it
+says *index of a slice* = index of the original, which is usually the wrong
+direction for a goal written the other way round.  When the goal pushes the
+`==` through a recursive function, prove the pointwise statement by induction on
+that function and only then lift it.
+
+**Lean comparison worth knowing:** if the carrier is a *function*
+(`Bytes n = Fin n -> UInt8` as in Lean), `Bytes.ext` is pointwise and all of
+this collapses to one `simp`.  An abstract `seq` pays the full price.  This is
+the concrete cost behind "put the length in the type": it is not ergonomics,
+it is which extensionality lemmas you get for free.
+
+**And the non-vacuity discipline that caught a wrong lemma:** after proving
+"every decode answer's bytes are the slice at its consumed count", mutate the
+consumed count (`= c` to `= c + 1`) and confirm the module goes to `EXIT=1`.
+An existential conclusion (`exists t, memP (x,t) … /\ consumed = c`) can stay
+GREEN under that mutation if the `exists` is satisfied by a *different*
+position — I hit exactly that, and the fix was an extra conjunct pinning the
+witness (`r.bytes == arr_to_bytes s (i+1)`).  **An `exists` conclusion that
+does not pin its witness to a unique object is a vacuous statement.**
+
+## 142. A piped exit code is `tail`'s, not the compiler's — read `$?` directly
+
+`fstar.exe … | tail -20` reports **tail's** exit status.  Every "EXIT=0/1"
+measurement in this skill was read from `$?` immediately after the compiler,
+with output redirected to a file — never through a pipe.  (For the related trap
+that `Verified module` can share a run with `Error`, see §131; the two together
+mean: **quote the exit code and the error count, and nothing else.**)
+
+## 143. Pulse: a `fn` cannot recurse, but the DECODER does not have to be a `fn`
+
+When a recursive interpreter is needed in a verified C tier, `Error 72`
+("Identifier not found" — a `fn` is not in scope in its own body) reads like a
+blocker on the design.  It is a constraint on **one artifact**, not on the
+problem: write the recursion as a `Tot` function (which compiles to nothing in
+the extracted C when the `fn` is pinned to it), and have the `fn` whose body is
+a direct call to that function carry the postcondition
+`r.ok == (step s i).ok /\ r.value == (step s i).value /\ r.next == (step s i).next`.
+
+Measured benefits of that shape: the semantics exist once, so a mutation in the
+`Tot` function breaks the `fn`'s proof by construction, and there is no second
+"mirror" function to drift.  A polymorphic answer record
+(`type ans (a: Type) = { ok; value: option a; next }`) **does verify inside a
+`fn` and does extract to C**, so "polymorphic so it cannot extract" is not a
+reason to duplicate a type per leaf.
