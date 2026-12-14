@@ -10365,3 +10365,57 @@ Measured benefits of that shape: the semantics exist once, so a mutation in the
 (`type ans (a: Type) = { ok; value: option a; next }`) **does verify inside a
 `fn` and does extract to C**, so "polymorphic so it cannot extract" is not a
 reason to duplicate a type per leaf.
+
+## 144. An `exists` conclusion must pin its witness — `exists_intro` is needed only for a computed one
+
+Two facts, both measured on existential goals:
+
+- **F\* introduces an `exists` itself only iff the witness is already NAMED**
+  in the context.  With the term in scope, no tactic; with a witness you have to
+  construct (`Some`, a fresh position, a computed index) you need
+  `FStar.Classical.exists_intro` (or `intro` at the right arity).
+- **`Classical.exists_elim` cannot be used when the goal mentions the witness**:
+  a later `exists_intro` then has nothing to unify against.  State the
+  eliminator through a goal that keeps the witness reachable — a `forall`-shaped
+  helper whose conclusion is `exists x, q x` — rather than eliminating into the
+  goal directly.  (This was the whole difficulty in one composite proof; the
+  fix was one helper, not a longer tactic block.)
+
+**And the vacuity check that goes with it:** an `exists` whose witness is not
+uniquely pinned survives a mutation.  Measured: `exists t, memP (x,t) ... /\
+consumed = c` stayed GREEN when the law was mutated to `consumed = c + 1`,
+because a *different* `t` satisfied it.  Pin the witness with an extra conjunct
+(`t.bytes == the slice at i`) and re-run the mutation.
+
+## 145. `Seq` extensionality is a lemma, not a tactic — and `match` hides your rewrite
+
+- **A pointwise equality does not give a `seq` equality.**  You need
+  `Seq.Base.lemma_eq_intro f g` for the `==`, and a length fact first
+  (`lemma_len_slice`).  Have both in scope before calling it.  A
+  `byte_seq`-shaped carrier pays this; a *function* carrier (`Fin n -> UInt8`)
+  gets `funext`/`Bytes.ext` for free.  That is the concrete price of putting the
+  length in the type.
+- **Inside a `match` arm, `d == Seq d1 d2` is not usable as a rewrite** on the
+  goal (measured).  State the arm's goal as a **named top-level predicate over
+  the description** and let the equality be a hypothesis; then the existential
+  target is literally the goal, and the rewrite lands.
+- **`assert (fits2 s i && headroom i 2)`** is how a `step`'s success branch is
+  exposed: unfold it with the guard stated in the goal rather than by `simp` on
+  a conditionally-defined function.
+
+## 146. Pulse/Custard: what actually extracts, measured
+
+| shape | measured |
+|---|---|
+| flat tagged description, one node type | extracts to a **C enum** |
+| **self-recursive** description (`X & X`) | `Error 368` — "A C struct cannot contain itself by value. Use an explicit pointer (a Pulse ref, array or box)" |
+| arena description (children as indices) | extracts; struct of indices |
+| **recursive `fn`** | `Error 72` — "Identifier not found": a `fn` is not in scope in its own body |
+| function **field** in a C-visible struct | extracts |
+| `ans a = { ok: bool; value: option a; next: U32.t }` | verifies inside a `fn` **and** extracts; polymorphic answer, no per-type duplication |
+
+So a recursive decoder cannot be a `fn`, but it does not need to be: put the
+recursion in a `Tot` function and **pin** the `fn`'s `ensures` to that function's
+result.  One semantics, and a mutation in the `Tot` function breaks the `fn`'s
+proof by construction rather than by a second copy drifting.
+
