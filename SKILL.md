@@ -42,6 +42,7 @@ skills describe **one** toolchain — the current F\* build:
 | Write a Pulse `fn` that extracts to clean C11: bounds in types, `Int.Cast` not `.v`, `noextract` specs | [fstar-build §16](fstar-build/SKILL.md) |
 | Errors 317/368/134/285/180 in the Custard/Pulse surface | [fstar-build §17](fstar-build/SKILL.md) |
 | Write a Pulse **`while` loop that extracts** (invariant re-established by SMT, total clamps, `decreases` on a ref) and avoid `Error 228` on ghost-seq `let`s | [fstar-build §26](fstar-build/SKILL.md), [fstar-lang §17](fstar-lang/SKILL.md) |
+| | A flat C-extractable **arena for a polymorphic description** (bytes carrier + derived desc, `arena_ok`), plus `Sz.fits`/`Error 228` driver fixes | [fstar-build §27](fstar-build/SKILL.md) |
 | A proof broke after a **Z3 bump** (5.3.x): `Failed to prove` or a *misleading* "timed out, increase the rlimit" — it is a LOST INSTANTIATION, not lost budget; name the fact, don't raise the limit | [fstar-proofs §116](fstar-proofs/SKILL.md) |
 | A consumer flake now fails with `Function called without required argument "mimalloc-src"` | [fstar-build §14](fstar-build/SKILL.md) |
 | Understand types, effects, operators, syntax | [fstar-lang](fstar-lang/SKILL.md) |

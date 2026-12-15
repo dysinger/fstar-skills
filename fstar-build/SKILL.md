@@ -2067,3 +2067,83 @@ load and no call.
   next: U32.t }` — both verify and extract (the answer struct is monomorphised
   `ans__uint8`, with Custard Warning 377: the generated specialization name is
   part of the interface).
+
+---
+
+## 27. A flat, C-extractable arena for a **polymorphic** description: the BYTES-carrier shape (measured 2026-12-15)
+
+The problem: the spec `codec : Type -> Type` is polymorphic (`Seq : codec a ->
+codec b -> codec (a & b)`).  A flat, monomorphic node array answering `U8.t`
+cannot represent it (`codec (U8.t & U8.t)` ≠ `codec U8.t`), so a per-shape
+soundness law ("tieslice") has to be restated for every shape (`ans2`, `ans1`,
+…).  Three shapes were spiked; the clean answer is the **bytes carrier**.
+
+| shape | general law? | extracts to C? |
+|---|---|---|
+| typed/`indexed` arena (`adesc : Type -> Type`, GADT with `Type` fields, or `cell = | C2 : a:Type -> icodec a -> cell` + index recovery) | yes (one law, all seven) | **NO** — `Error 368`: a GADT ctor that stores a `Type` is an existential package; also `Prims.int` in `List.index@cell` (`nat` child index) |
+| **bytes carrier** `carrier = seq U8.t` | **yes** — one law `arena_ok` | **yes** |
+
+### The bytes-carrier shape (verified)
+
+    noeq type inode = {
+      ntag : U8.t; left : U32.t; right : U32.t; payload : U8.t;
+      apply : U8.t -> Tot (option U8.t);
+      unapply : U8.t -> Tot (option U8.t);
+      islaw : (x y: U8.t) -> Lemma (apply x == Some y <==> unapply y == Some x);
+      pred : U8.t -> Tot bool }
+
+    let rec decode_arena nodes k wf s i
+      : Tot (option (seq U8.t & nat))
+      (decreases (if well_formed_from nodes k then length nodes - k else 0)) = ...
+
+    (* the description is DERIVED from the arena, a Type-valued GHOST: *)
+    let rec arena_desc nodes k wf : Tot { gd:Type; g : codec gd } = ...
+    (* Seq -> { gd = dl.gd & dr.gd; g = S.Seq dl.g dr.g } ;
+       Iso -> { gd = U8.t; g = S.Iso i S.Byte } (returns the CHILD's bytes c) ;
+       Alt -> { gd = dl.gd; g = S.Alt dl.g S.Empty } *)
+
+    (* ONE law over all seven constructors and arbitrary nesting: *)
+    let arena_ok nodes k wf s i : prop =
+      forall c ci. decode_arena nodes k wf s i == Some (c, ci) ==>
+        exists x. S.rel (arena_desc nodes k wf).g x c
+
+- The `Seq` clause appends the two carriers (`Seq.append c1 c2`); the `Iso`
+  clause returns the **child's own bytes** `c` (guarded `length c = 1`, with
+  `nd.apply (index c 0) = Some b'`), NOT `create 1 b'` (the latter forces
+  `apply b' = Some b'`, `Error 19` for a non-identity involution).
+- `Alt` needs the two arms' descriptors equal (`dl == dr`) — a per-node `squash`
+  parameter, NOT the reference's `alt_image_*` (that is an ENCODING fact and does
+  not give the type agreement).
+- **Mutation-sensitivity is the non-vacuity test**: change `decode_arena`'s
+  `Byte` next `i+1 -> i+2` and the law goes RED (`Error 19`).
+- The arena's invariant is `well_formed_from nodes k`: every child index is
+  **strictly greater** than its parent (pre-order numbering), so the measure
+  `length nodes - k` decreases.  A cycle is out of the semantics' domain.
+
+### The driver: one `while` loop, ghost semantics + tie
+
+- A `fn` cannot recurse (`Error 72`) and a self-recursive struct does not
+  extract (`Error 368`), so the recursion lives in a **`Tot` ghost semantics**
+  `dec_st nodes s k i st` (continuation stack of pending right children, `Alt`
+  saves/restores the stack, `Iso` a frame) with the **tie**
+  `dec_st nodes s 0 i0 [] == match decode_arena nodes 0 s i0 with None -> None |
+   Some (_, ci) -> Some ci`.
+- The `fn`'s loop invariant is the same equation at the current state; the
+  runtime answer is `(ok, next)` and the bytes are the input prefix
+  `slice s i0 next` (no `seq` in runtime data).
+- Frames: `FSeq r`, `FAlt r`, `FIso c i0 ap`; a frame snapshots the stack.
+  The Alt/Iso tie clauses need their own frame lemmas (the machine walks the
+  child WITH the frame on the stack, and `dec_st`'s Alt/Iso are not recursions).
+
+### Two Pulse `fn` idiom fixes (both measured)
+
+- **`Sz.uint32_to_sizet iv` needs `Sz.fits (U32.v iv)`**; a ghost `Seq.length s0`
+  carries no `Sz.fits`.  Get it from `A.pts_to_len sarr` **before the loop**
+  (then `U32.v iv < A.length sarr` proves the fits).  `Sz.fits (U32.v x)` is
+  provable from `Sz.fits n` and `U32.v x < n` (fit lemma).
+- **Error 228 `"Got: 'list nat'"` at the ghost `with gstq. assert (GR.pts_to
+  gref gstq)`**: adding `A.length sarr == Seq.length s0` to the invariant
+  triggers it at `let gst = Ghost.reveal GR.(!gref)`.  Use the `with gstq`
+  witness directly (drop the `reveal`); `let gst = gstq` alone does not help.
+- Ghost helpers returning `Tot (list nat)` need `noextract` for `--codegen C`
+  (Custard `Error 368` `Prims.int` via `List`).
