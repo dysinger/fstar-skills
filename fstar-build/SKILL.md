@@ -2179,3 +2179,48 @@ verified (0 admit).  What was needed:
 - Extraction: a function-pointer field (`apply`) read from an arena node is
   fine; a `seq`/`nat` in runtime data is not (ghost interpretation helpers are
   `noextract`).
+
+## 29. The all-seven tie: a failing SMT unfolding can be a FALSE statement; the fixed ghost machine (measured 2026-12-16)
+
+- **A tie lemma that fails at 3+ `Error 19` sites after several proof shapes
+  is a false STATEMENT — build a COUNTEREXAMPLE before trying the next
+  tactic.**  `sem_ang` (`sem (es) k i == ang es (decode_arena's cursor)`) was
+  false: with an ALT frame on the stack the machine's SEQ-frame `None` arm
+  returned `None` and killed the alt's chance to try its right arm, while
+  `decode_arena` (and the ghost `dec_st` in `Pulse.fst`) *peeks* the left arm on
+  the EMPTY stack then tries right.  The refutation is ~25 lines (real
+  `Arena.inode` values + one state): `sem nodes s es 0 0 == None` ∧
+  `ang nodes s es None == Some 0` ∧ `decode_arena nodes 0 () s 0 == None` ⇒
+  ¬(the tie).  Build the counterexample in its own module, verify it, and
+  quote the state.
+- **The faithful backtracking ghost** (what the fixed machine is): SEQ and ISO
+  frames on `None` PASS IT DOWN (`ang (e::rest) None = ang rest None`); an ALT
+  frame on `None` tries its right arm (`fa` at saved `fi`); a failed alt-right
+  also passes `None` down.  And the ISO frame's `fa` must hold the **ISO NODE
+  index** (not its child), so the post-check `(index nodes fa).apply (index s fi)`
+  is the iso node's own `apply` — `decode_arena` post-checks `nd.apply (index c 0)`.
+  With these, `sem_tie_ans` proves `sem nodes s [] k i == decode_arena`'s cursor
+  (requires `wf`, `i < 2^32-1`, `i <= length s`) and `sem_gen` covers any `es`.
+- **The all-seven `fn` loop needs a real termination measure.**  The descend
+  arms `cur := nd.left` decrease `n_nodes - curv` (pre-order wf gives
+  `left > curv`), but BACKTRACKING sets `cur := fa` which can be SMALLER than
+  `cur` — `n_nodes - curv` grows.  So `decreases (if !doner then 0 else (n - !cur))`
+  fails at the `doner := true` exit (`0 << meas`) once the pop/backtrack arms
+  exist.  The candidate measure: `(cost k + Σ wcost frame)·size + stack-len`
+  with `wcost = 0` for ISO frames; the ghost stack must be reachable from the
+  `decreases` clause — an `exists*` invariant witness is NOT (move the stack to
+  a Ghost ref `GR.alloc`, as the simple-arena fn's `gref` does).  `decreases 1`
+  is not well-founded.
+- **A Pulse `fn` body with only the descend arms VERIFIES but hangs** — the
+  leaf path sets nothing (`doner` stays false, `cur` unchanged) and the
+  `decreases` back-edge VC fails *exactly on that path* (`0 << meas`); read the
+  context: if it ends with the three `tag_* == false` facts and no new cursor,
+  the leaf arm is missing, not the solver.
+- **`--report_assumes error` does not flag `admit ()` in a `fn` body the way
+  you expect** — a `let`-bound `Lemma` with no argument (`let t : Lemma(...) = ()`)
+  is `Effect Lemma used at an unexpected position` (`Error 187`); give it `()`.
+- **Z3 does not reduce `U8.eq e.fk f_seq`** in a Pulse module's proof: fk facts
+  need EXPLICIT lemmas in an `if`-chain shape (not `let`-bound `prop`s).  And in
+  this toolchain a plain-nat obligation `y <= 4294967295 ==> y < 4294967295 \/ y = 4294967295`
+  can come back `unknown (incomplete quantifiers)` — a Z3-5.3.0 encoding
+  quirk; do not "fix" it by raising the rlimit.
