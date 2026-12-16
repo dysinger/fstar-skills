@@ -10441,3 +10441,67 @@ function*: write the update as a clamp (`inc_le v n` with `v < n` → `add v 1`
 else `v`), or put the guard on the invariant as `v <= n` and the update as the
 clamp.  Measured on a stack-pointer increment: `sp := U32.add spv 1ul` under
 `spv <= n_nodes` → `Error 19`; `sp := inc_le spv n_nodes` → verifies.
+
+## 149. A tie lemma that fails 4× is a FALSE STATEMENT, not a hard proof — tie to `decode_arena`, not `dec_st` (measured 2026-12-15/16)
+
+A runtime "frame machine" (`FAlt`/`FIso` frames pushed on a ghost stack) was
+stated as `dec_m k i st == S.dec_st k i (ghst st)` and failed `Error 19`
+**four times**.  The statement is FALSE with an Alt/Iso frame on the stack:
+`dec_st`'s Alt recurses on an EMPTY stack while `dec_m` carries `st` in
+`fhist`; `dec_st`'s Iso clause calls `decode_arena` while `dec_m` walks the
+child and checks `ap` on the answer byte.  **The fix is a different statement.**
+`dec_st` is ALREADY tied to `decode_arena` (`dec_st_root`), and `decode_arena`
+to the spec (`arena_ok`), so the chain `decode ⇐ arena_ok ⇒ decode_arena ⇐
+dec_st_root ⇒ dec_st` is complete and a `decode_one_mem`-shaped law over the
+arena is a 3-line composition.  The frame lemma is not needed.
+
+**Rule:** after the 2nd `Error 19` on the SAME statement, stop proving it and
+check the statement against the semantics — a wrong statement fails at every
+rlimit and every tactic.
+
+## 150. The runtime Alt/Iso shape is a UNIFORM entry record — no ghost frame (measured 2026-12-16)
+
+The ghost step machine covers all seven by PEEKING the spec (`decode_arena`,
+`dec_st`), which a `fn` cannot call.  The runtime shape that WORKS is a
+3-word stack entry `{fk; fa; fi}`: seq → decode `fa` at the answer cursor;
+**alt → on FAILURE backtrack to `fa` at the SAVED cursor `fi`; iso → POST-CHECK
+`answer = fi + 1 && apply s[fi] <> None`.**  The frame's rule is applied to
+the *outcome* (`option nat`) of the node above (`Some -> pass / None ->
+backtrack`).  A uniform record (not two frame kinds) — the entry is runtime
+data only, no ghost frame, so the tie is to the outcome, not a stack shape.
+
+## 151. `decode_arena_genuine` — the genuine-bytes lemma, proved by splitting the halves (measured 2026-12-16)
+
+`A.well_formed_from nodes k ∧ decode_arena nodes k () s i == Some (c, ci) ∧ i ≤ |s|
+⟹ i ≤ ci ∧ ci ≤ |s| ∧ c == Seq.slice s i ci`.  Two things made it close after
+two failed attempts (7 `Error 19`):
+
+- **Prove the halves separately**: `decode_arena_ci` (cursor ≤ length, pure
+  arithmetic induction) and `decode_arena_bytes` (the slice fact).  The Seq
+  clause needs `slice s i j ++ slice s j l == slice s i l` proved by
+  `Seq.lemma_eq_intro` (not by `==`-rewriting); the Byte/Pure clauses are
+  `slice s i (i+1) == Seq.create 1 (index s i)` (`one_slice`).
+- **State the per-tag answer as an EQUATION** (`decode_arena … == Some …`),
+  not as a `match` premise — the `match` premise does not fire (see §145).
+
+This is the arena analogue of the spec-tier `genuine_suffix` lemma in this
+library (same statement).  It unblocks the Iso arm: the spec iso
+clause succeeds only if `length c = 1`; with `c = slice s i ci` that gives
+`ci = i + 1`, and the runtime's post-check `apply s[fi]` agrees with the
+spec's `apply (index c 0)`.
+
+## 152. A worker's "CLOSED" is a CLAIM — check the STATEMENT, not only rc=0 (measured 2026-12-16)
+
+A worker reported "residual CLOSED" and the module did say `Verified module`,
+rc=0.  But the `fn`'s `ensures` was still `pure True` and its return a
+placeholder `mk_some 0uy` — the proof was of the SHAPE, not of the tie.  Check
+that `ensures`/statement is the intended one before trusting a green rc.
+
+## 153. Put `timeout 300` on every `fstar.exe` — one Z3 query ran 90 min (measured 2026-12-16)
+
+A worker ran `fstar.exe -c` with no timeout on a big obligation; a single Z3
+query ran **90 minutes**, eating the machine's RAM/CPU.  A normal module check
+is ~1–3 s; a run over 5 minutes is a Z3 **divergence**, not "slow"
+(`MANDATES.md` 12).  Wrap every `fstar.exe` in `timeout 300`, and on a timeout
+report the module and the obligation and STOP — never re-run with a bigger
+limit or add `z3rlimit`.

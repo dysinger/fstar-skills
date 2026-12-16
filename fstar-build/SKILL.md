@@ -2147,3 +2147,35 @@ soundness law ("tieslice") has to be restated for every shape (`ans2`, `ans1`,
   witness directly (drop the `reveal`); `let gst = gstq` alone does not help.
 - Ghost helpers returning `Tot (list nat)` need `noextract` for `--codegen C`
   (Custard `Error 368` `Prims.int` via `List`).
+
+## 28. The all-seven Pulse driver: the uniform entry record `{fk; fa; fi}` (measured 2026-12-16)
+
+`fn decode_arena7` over the bytes-carrier arena, all seven constructors,
+verified (0 admit).  What was needed:
+
+- The **stack entry is one uniform 3-word record** `{fk; fa; fi}` (a plain
+  record of `U32.t`s; `A.array entry` indexes and typechecks in a `fn`):
+  seq → the saved node `fa` is decoded at the answer cursor; alt → on the
+  child's FAILURE backtrack to `fa` at the SAVED cursor `fi`; iso → POST-CHECK
+  `answer = fi + 1 && apply s[fi] <> None`.  NO separate frame kinds, NO ghost
+  frame — the rule is applied to the outcome (`option nat`).
+- The loop invariant: drop `simple`; carry `U32.v curv < Seq.length sp0`,
+  `U32.v spvv < Seq.length st0`, `well_formed_from sp0 curv`, the ghost
+  interpretation of the entry list (`ent_frames es`, the `fa` of every entry),
+  and the answer relation as an EQUATION (`dec_st ... == gent ...`), nothing
+  as a `match` premise.
+- The `decreases` measure: `if !doner then 0 else (if U32.lt !spv st_len then
+  1 + (Seq.length sp0 - U32.v !cur) else 0)` — a push moves to a child whose
+  index is `> curv` (by `well_formed_from`), so `length sp0 - curv` strictly
+  decreases.  A bare `decreases 1` is not well-founded.
+- `US.uint32_to_sizet x` needs `fits (U32.v x)`: not derivable from
+  `U32.v x < 4294967295`; derivable from `U32.v x < A.length a` (the array
+  length has a `Sz.fits` postcondition — `A.pts_to_len a` before the loop).
+  Keep `A.length sarr == Seq.length s0 /\ U32.v iv < A.length sarr` in the
+  invariant.
+- The `ensures` answer relation goes through the ghost `sem`/`gent` tie, whose
+  missing piece was the arena genuine-bytes lemma (`decode_arena_genuine`,
+  fstar-proofs §151) — the Iso arm needs `length c = 1 ⟹ ci = i + 1`.
+- Extraction: a function-pointer field (`apply`) read from an arena node is
+  fine; a `seq`/`nat` in runtime data is not (ghost interpretation helpers are
+  `noextract`).
