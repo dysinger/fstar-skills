@@ -2297,3 +2297,52 @@ pitfalls, each measured on a verified all-seven arena driver:
 - The emitted `fn` parameter for a record-array stack is `entry *st` (not `uint32_t *`) —
   the harness declares `Data_Codec_…_entry st[N];`.
 - Verify the C with `cc -std=c11 -Wall -Wextra -Werror -c Custard.c` before wiring nix.
+
+## 32. Module naming & layout: the owner's parity law, and the measured Lean `srcDir` finding (measured 2026-12-17)
+
+**The law (`MANDATES.md` 33):** parity is not just functionality — **module names,
+types, and proofs/tests too**, the SAME module path in BOTH trees.  No `Data.`
+prefix, no tier word in the subject slot, no spike words (`Arena`, `AllSeven`,
+`Ghost`), no proof adjectives (`Genuine`, `Sound`), no activity words
+(`Conformance`, `Wire`, `NonVacuity`, `Handoff`, `Parity`).  An unnamed subject
+is a **finding for the owner**, never a session pick.
+
+**The measured facts:**
+
+- **F\* module names are flat files**: `Codec.Decode.fst` → module
+  `Codec.Decode` (no `src/`, no `test/` — the owner made the tree FLAT,
+  `CODE_GUIDELINES.md` §"Directory layout").  F\* does NOT namespace
+  declarations by module path; the qualified name IS the module path.
+- **`noextract` is the extraction switch, not a directory** — a top-level
+  decl marked `noextract` is skipped by Custard.  Measured: `Spec.Pulse.AllSeven.fst`
+  97 marks, `Spec.Pulse.AllSeven.Ghost.fst` 64, `Spec.Pulse.fst` 39 — the ghost
+  module is a `Tot` module that is NOT an extraction root (it carries marks
+  only because it sits in the `Pulse.` namespace).
+- **A bare-name dictionary checker collides where the language does not**:
+  `Codec.Decode.decode` and `Codec.Pulse.Decode.decode` are distinct qualified
+  names in F\*, but a dict row matched by *bare last name* with 3+ declarations
+  is `OVERBROAD`.  Do not rename a function to dodge a checker limitation — the
+  checker is wrong if the language is not.
+- **`decode_arena` is two declarations** (a `Tot` `let` in `Spec.Arena`, a Pulse
+  `fn` in `Spec.Pulse`) — two modules, ONE concept (the checker matched by bare
+  name).  When a concept is legitimately split across two modules the
+  module-path rule must exempt the pair.
+- **`--custard_entry_module` roots every top-level def** (reachable or not), so a
+  module that mixes spec helpers must `noextract`-guard them; a module that is
+  only `fn`s (+ record types) needs a handful.  (See §31.)
+- **The F\* translator's copy of a Lean module is not free**: Lean's 333-line
+  `DecodeOne.lean` became 1546 lines / 115 decls in F\* — and had **no consumer**
+  (the C tier's runtime is the Pulse `fn`s; the spec tier is `decode`).  A
+  module that exists only to mirror the other tree is a finding: delete it.
+  *Owner: "That's not parity respecting language differences."*
+- **`Codec.Normal` is the missing quotient** — `PAPER.md:268` says the inverse
+  law is *modulo equivalence classes*; the old F\* tree named it
+  (the reference tree's normalisation module, 181 lines/11 decls + its bytes
+  companion 225/22; the Lean side 463).  Its identifiers differ across trees: F\*
+  `normal`/`normalizer`/`fill`/`lemma_fill_surj`/`dec_normal`; Lean
+  `Normal`/`Normalizer`/`fill_surj`/`decodeNormal`.  Owner: **a departure and a
+  strengthening**, recorded in the README.
+- **The guideline's `test/` directory is gone**: tests are `Codec.Test.<Component>`
+  (flat), and **`Codec.Test.Integration`** binds every test + lemma by name
+  (`let _i0 = Mod.lemma`) so deleting one fails verification.  `codec` had none;
+  seven other packages in this repo do.  No `src/`, no `test/` — the tree is flat.

@@ -10541,3 +10541,36 @@ Other measured points from the same proof:
 - `--custard_dump_ir` found the last extraction blocker: the ISO push had
   `mke f_iso (U32.uint_to_t (U32.v curv)) iv` which extracts as
   `(FStar.UInt32.v curv :> u32)` — write `mke f_iso curv iv`.
+
+## 155. Cross-module unfolding: a definition SMT unfolded in one module does NOT unfold in another — add the unfolding lemma (measured 2026-12-17)
+
+**Splitting one module into several breaks SMT obligations that were proved by
+definitional unfolding.**  Measured on a `fn` split out of its `Tot` helpers:
+`assert (pure (na_step … == …))` and the `0 << meas` / `dec_st … == Some i`
+obligations pass when the `Tot` definitions live in the same module (SMT
+unfolds them), and fail (`Error 19`) once they are in another module.
+
+**The fix is an explicit per-clause unfolding lemma in the spec module**, called
+from the `fn`:
+
+```fstar
+noextract
+let na_step_empty (…) : Lemma
+  (requires well_formed_from nodes k /\ k < length nodes /\ U8.eq (index nodes k).ntag tag_empty)
+  (ensures na_step nodes s k i st == Done None) = ()
+```
+(each tag one lemma: `na_step_empty/_pure/_byte/_seq/…`), then `SP.na_step_seq …`
+before the `assert`.  Do NOT paper over it with a bigger `rlimit` — the
+`#set-options "--z3rlimit 60"` is needed too (the original module had it; a
+split module without it fails on the same VC: `restore the z3rlimit`).
+
+**Also measured on the split:**
+- `0 << meas` (the Pulse `while` `decreases` check) failing is the SMT not
+  being able to reduce `wmeasure` — a `z3rlimit` in the new module + the
+  `meas_gt0` fact.  Restore both.
+- After the split the `fn` must name the spec-module names qualified (`SP.x`);
+  a blanket regex prefix over the body rewrote LOCAL names too (`SP.rem`,
+  `SP.try`) — only prefix the declarations that actually moved.
+- A `Tot` `let` and a `fn` of the same name in two different modules is legal
+  (F\* qualified names); a bare-name dictionary checker is what collides, not
+  F\*.
