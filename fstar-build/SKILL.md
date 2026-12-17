@@ -2224,3 +2224,48 @@ verified (0 admit).  What was needed:
   this toolchain a plain-nat obligation `y <= 4294967295 ==> y < 4294967295 \/ y = 4294967295`
   can come back `unknown (incomplete quantifiers)` — a Z3-5.3.0 encoding
   quirk; do not "fix" it by raising the rlimit.
+
+## 30. Pulse `while` decreases via a Ghost ref, and the loop-invariant traps (measured 2026-12-17)
+
+- **A `decreases` clause cannot name an `exists*` invariant witness.**  The
+  working form is `decreases (if !doner then 0 else (wmeasure sp0 (U32.v !cur)
+  (Ghost.reveal GR.(!gref)) (U32.v st_len + 1)))` with a Ghost reference
+  (`let gref = GR.alloc #(list entry) []`), `GR.pts_to gref gst` in the
+  invariant, and `gst == st_list stg (U32.v spvv)` a pure conjunct.  Every
+  site that changes `spv` must ALSO update the ghost consistently
+  (`GR.(gref := e :: gstq)` on push, `GR.(gref := st_list stg (spvv - popnv))`
+  on descent) — the gref value is an invariant witness, and inconsistency shows
+  up as a LATER branch's `US.v idx < length stg` assert failing (Error 19), not
+  at the assignment.
+- **`if !x { A } else { B }` gives SMT NO branch fact** for a `bool` ref `x`:
+  the branch context has `rewrites_to_p anf0 x` and `rewrites_to_p anf0 true`
+  (so `x` is not known false in A).  Workaround: `let v = !x; if not v { … }`
+  (a named bool read carries the fact).  A small probe (one `if` over a `bool`
+  ref with an `assert (pure (v == false))`) shows it in a few lines.
+- **A recursive `let rec` lemma with NO `SMTPat` auto-applies to a `fn`'s
+  `assert (pure (...))` only while the SMT context stays small.**  Adding one
+  more invariant conjunct (an `ent_pos` stack-position predicate) made the
+  auto-application of `ent_ok_gs` stop (Error 19 at the body-head
+  `assert (pure (G.ent_ok sp0 (gs gstq)))`); an explicit `ent_ok_gs sp0 gstq;`
+  in the body is `Error 228` (`Got: 'list entry'`), and an added
+  `[SMTPat (G.ent_ok nodes (gs es))]` on the lemma does not help either.
+  Re-derive the assert from the invariant conjunct (`G.ent_ok …` in the
+  invariant) rather than from the lemma.
+- **A "position" predicate on a top-at-head list is the wrong shape.**
+  `st_list stg sp = stg[sp-1] :: … :: stg[0]`, so "frame at list position i has
+  `fa > i`" is not what push maintains.  The right shape is over ARRAY indices:
+  `ent_pos stg i` — for all `j < i`, non-ISO frame `stg[j]` has
+  `U32.v fa > j` (`ent_pos_prefix`, `ent_pos_last` ISO-guarded, `ent_pos_upd`,
+  `ent_pos_push` all verify standalone).  It is the invariant that proves the
+  descent branch's `U32.v (spvv - popnv) <= U32.v rcv` (the current ONE
+  remaining Error 19 in the all-seven candidate v2).
+- **A `with popnv rcv …` unpack after the inner loop loses the assignment
+  links**: the witnesses are fresh ghost names with no `rcv == e.fa` fact in
+  context; the invariant conjuncts must state what the descent case needs
+  (`descv == true ==> U32.v (spvv - popnv) <= U32.v rcv`, and the measure
+  conjunct `wmeasure rcv (st_list (spvv-popnv)) < wmeasure curv (st_list spvv)`).
+- **`assert (pure (…))` over a `list entry` value gives Error 228** when the
+  pure term is a runtime `list` (`assert (pure (ent_ok_r sp0 gstq))` is fine
+  only while it stays a `prop` with the right erased shape); put the
+  `G.ent_ok sp0 (gs (st_list stg (U32.v spvv)))` form in the invariant conjunct
+  instead.
