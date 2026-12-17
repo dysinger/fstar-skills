@@ -10574,3 +10574,31 @@ split module without it fails on the same VC: `restore the z3rlimit`).
 - A `Tot` `let` and a `fn` of the same name in two different modules is legal
   (F\* qualified names); a bare-name dictionary checker is what collides, not
   F\*.
+
+## 156. "Same name, same module path" is a CHECK of its own — a name-presence checker cannot see it (measured 2026-12-17)
+
+The repository has a name-presence parity checker (DICTIONARY.md rows; grep each
+listed name in both trees).  It is **blind to the module** a name is declared
+in: after a split that put the same lemma in module A in one tree and module B in
+the other (e.g. a slice lemma left in the `Lemmas.*` module of one tree while
+the other tree's copy moved into a `Test.*` module) the name-presence checker
+still exits 0.  A separate **module-path** comparison is needed:
+
+- compare the DECLARING MODULE of each name that exists in both trees (not only
+  the graded dictionary rows — a §5a-exempted name is still a name);
+- the comparison must treat the legitimate splits explicitly: the F\*-only
+  `Codec.Pulse.*` tier (§8a row 3), and a concept that is deliberately two
+  declarations in two modules (`Codec.Pulse.Types`/`Codec.Pulse.Decode`);
+- "the module sets intersect" is NOT parity: a name duplicated into an extra
+  module passes it.  Compare exact set equality modulo the allowlist;
+- a module-path mutation must make the checker RED (rename one module in a
+  scratch copy of the tree) — the same non-vacuity rule as any other check;
+- print the denominator (how many names were compared, how many skipped as
+  F\*-only) — a green run that cannot say what it did not check is worse than a
+  red one.
+
+**Proof-side corollary:** moving `decode_one_mem` (the `sound_committed` bridge)
+into a test module left its dependent lemmas (`decode_suffix_pointwise`,
+`decode_suffix`, `decode_arr_to_bytes`, `decode_mem_abs`) where they were — in
+the library module of one tree only.  Move a proof with the definitions it
+depends on, and grep for the names across both trees after the move.

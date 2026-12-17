@@ -45,6 +45,8 @@ skills describe **one** toolchain — the current F\* build:
 | | A flat C-extractable **arena for a polymorphic description** (bytes carrier + derived desc, `arena_ok`), plus `Sz.fits`/`Error 228` driver fixes | [fstar-build §27](fstar-build/SKILL.md) |
 | A proof broke after a **Z3 bump** (5.3.x): `Failed to prove` or a *misleading* "timed out, increase the rlimit" — it is a LOST INSTANTIATION, not lost budget; name the fact, don't raise the limit | [fstar-proofs §116](fstar-proofs/SKILL.md) |
 | A consumer flake now fails with `Function called without required argument "mimalloc-src"` | [fstar-build §14](fstar-build/SKILL.md) |
+| Split one F* module into many: `.checked` not written when a dep is missing (Warning 247), dep order, `assert_norm` does not cross modules, `open` last-wins, rename collisions | [fstar-build §33](fstar-build/SKILL.md) |
+| A name-presence parity checker cannot see that a name is in a different module in the two trees — the module-path check and its exemptions | [fstar-proofs §156](fstar-proofs/SKILL.md) |
 | Understand types, effects, operators, syntax | [fstar-lang](fstar-lang/SKILL.md) |
 | Use Seq, List, Map, Set, Option | [fstar-stdlib](fstar-stdlib/SKILL.md) |
 | `FStar.List.Tot` has no `take`/`drop`; `Seq.fold_left`/`Seq.count` are gone; `seq_to_list` head ≠ `index 0` | [fstar-stdlib §12–§14](fstar-stdlib/SKILL.md) |

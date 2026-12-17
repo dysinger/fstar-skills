@@ -2346,3 +2346,60 @@ is a **finding for the owner**, never a session pick.
   (flat), and **`Codec.Test.Integration`** binds every test + lemma by name
   (`let _i0 = Mod.lemma`) so deleting one fails verification.  `codec` had none;
   seven other packages in this repo do.  No `src/`, no `test/` — the tree is flat.
+
+## 33. Splitting one F\* module into many: the measured mechanics (2026-12-17)
+
+Splitting a 2200-line `X.fst` into `X.Types` / `X.Decode` / `X.Lemmas.*` (the
+one-module-past-a-single-`open` shape) and re-homing the rest measured
+these facts — none is obvious from the source:
+
+- **`Warning 247`: F\* does NOT write `<Module>.fst.checked` when a dependency's
+  `.checked` is absent** ("Checked file … was not written. Reason: … does not
+  exist") — it re-checks the dependency instead.  Consequence: a build loop over
+  `*.fst` in *alphabetical* order leaves most `.checked` files unwritten
+  (measured: 18 modules verified, **1** `.checked` on disk).  Iterate in
+  **dependency order** and assert `#(.fst) == #(.fst.checked)` after the loop.
+- **`Warning 274` "implicitly opening namespace `codec.` shadows module
+  `pulse`"**: a module whose name starts with `Codec.` makes F\* implicitly open
+  namespace `codec`, which shadows the stdlib `Pulse` module (case-insensitive).
+  It is a warning only; `--report_assumes error` does not make it an error.
+- **`assert_norm` unfolds only definitions of the module it is written in**: a
+  lemma `decode_prod_unfold` (`assert_norm (decode (Seq d1 d2) s == pdprod_go …)`)
+  that verified beside `decode` fails with `Error 19` after `decode` moves to
+  another module (the `assert_norm` does not see across modules).  Keep an
+  `assert_norm` beside the definition it unfolds, or re-state it with a
+  lower-level lemma.
+- **Opening two modules that both declare `rel`**: the LAST `open` wins (measured);
+  no ambiguity error.  So a split works without qualifying every name.
+- **Record fields are not top-level declarations**: a source-text checker that
+  greps `union (let|val|type|fn)` never sees `raw`/`fixed`/`idem` of a record
+  type.  A record type in constructor form (`| MkIso : (apply: …) -> …`) *is*
+  visible to a `\(\s*apply\s*:` pattern; a `{ raw : … }` record's fields are not.
+- **`module M = Mod` alias + `open M` does not work** ("No modules in namespace
+  M") — an alias is only usable qualified (`M.name`), and the alias name is
+  what a checker sees in type texts.
+- **Renaming an identifier with a bare `sed` collides silently**: a
+  `decode_arena` → `decode` sweep renamed BOTH the `Tot` model and the `fn` of
+  the same final name in ONE module (two `fn decode`s — F\* reported it only
+  when the second definition was compiled, as a duplicate name).  Rename longest
+  first (`decode_arena_slice` before `decode_arena`), and after a rename grep
+  the *count* of declarations per name.
+- **The `.checked` file is a cache keyed by module name**: after a rename the
+  old `.checked` (stale name) is harmless but new modules need fresh `.checked`;
+  delete them (`rm -f *.checked`) before a cold check.
+- **`Warning 168` at `module X` when a doc comment precedes `module`** — the doc
+  block must be `(** … *)` comment, not bare text.
+- **A `noextract` on a top-level decl is legal in any module** (not only in a
+  `#lang-pulse` one); it is the extraction switch.  A module that is a test
+  module is not an extraction root, but marking the moved decls `noextract`
+  documents the intent and is harmless.
+- **An `#lang-pulse` module can `open` a pure module, and a pure module can
+  `open` a `#lang-pulse` module** (measured: `Codec.Lemmas.Pulse` opens
+  `Codec.Pulse` to share the `ans` record; both verify).  Sharing one record
+  type this way avoids a third copy of it.
+- **`--custard_entry` accepts several entries in one invocation** (repeat the
+  flag) — both whole-decode `fn`s extract into one `Custard.{c,h}`; the
+  `--custard_c_no_prefix` applies to all.  `--custard_entry_module M` instead
+  roots **every** top-level definition of M (so ghost helpers in M must be
+  `noextract` or extraction fails, `Error 368` "recursive datatype
+  `Prims.list` has no C representation").
