@@ -10505,3 +10505,39 @@ is ~1–3 s; a run over 5 minutes is a Z3 **divergence**, not "slow"
 (`MANDATES.md` 12).  Wrap every `fstar.exe` in `timeout 300`, and on a timeout
 report the module and the obligation and STOP — never re-run with a bigger
 limit or add `z3rlimit`.
+
+## 154. When `ent_ok_gs` stops auto-applying under an added invariant conjunct — `with gstq` + explicit call (measured 2026-12-17)
+
+Adding a `forall`-shaped invariant conjunct (a stack-position predicate) to a
+Pulse `while` made the recursive lemma `ent_ok_gs` (an induction on the ghost
+list `es`) stop firing at the body-head `assert (pure (G.ent_ok sp0 (gs gstq)))`
+(Error 19).  Adding `[SMTPat (G.ent_ok nodes (gs es))]` or an explicit
+`ent_ok_gs sp0 gstq;` while `gstq` was a **`let gstq = st_list stg (U32.v spvv)`**
+was `Error 228` ("Expected a term with a non-informative type. Got: `list entry`").
+**The fix that works:** bind the ghost list by the `with` pattern
+`with gstq. assert (pure (gstq == st_list stg (U32.v spvv)));` and then call
+`ent_ok_gs sp0 gstq;` explicitly.  The same `with`-binding also cures the
+`let t0 = G.sem sp0 s0 [] 0 (U32.v i0)` (an `option nat`, informative) being
+Error 228 once a `GR.free gref` is added to the exit: **inline the term** in
+the invariant and asserts instead of binding it.
+
+Other measured points from the same proof:
+- the descent invariant `descv == true ==> U32.v rcv >= U32.v spvv - U32.v popnv`
+  is established by a stack-position `ent_pos` (for all `j < sp`, the non-ISO
+  frame at position j has `fa > j`), with `ent_pos_push` (needs `fa > sp`),
+  `ent_pos_at` (gives the frame's `fa > j` for the frame being descended) and
+  `ent_pos_pop` (a `list_drop` argument; `list_drop (d+k) l k == index l (d+k)`).
+  An ISO frame is excluded from the position predicate (`fa = curv` may equal
+  `sp`), and its post-check only passes/fails, never descends.
+- **A lemma statement `index (st_list st sp) (sp - j - 1) == stg[j]` fails
+  bounds checks before SMT sees the hypotheses.**  State it as
+  `let k = sp - j - 1 in length (st_list st sp) == sp ==> index … k == stg[j]`
+  (a `let` in the postcondition) — the `let k` form makes the `k < length`
+  bound derivable (worker-measured; `--z3rlimit 200`).
+- `assert (pure (U32.v rcv >= U32.v spvv - U32.v popnv))` must use the
+  invariant's spelling (`-` on nats), not `U32.v (U32.sub …)`.
+- The exit unpacks `with donev okv nextv.` only (the other `exists*` witnesses,
+  incl. `GR.pts_to gref`, need not be named), then `GR.free gref`, then return.
+- `--custard_dump_ir` found the last extraction blocker: the ISO push had
+  `mke f_iso (U32.uint_to_t (U32.v curv)) iv` which extracts as
+  `(FStar.UInt32.v curv :> u32)` — write `mke f_iso curv iv`.

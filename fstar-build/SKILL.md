@@ -2269,3 +2269,31 @@ verified (0 admit).  What was needed:
   only while it stays a `prop` with the right erased shape); put the
   `G.ent_ok sp0 (gs (st_list stg (U32.v spvv)))` form in the invariant conjunct
   instead.
+
+## 31. Extracting a second Pulse unit: naming, roots, and the `U32.v` leak (measured 2026-12-17)
+
+A package can hold a second C-extracting Pulse module beside the first; the
+pitfalls, each measured on a verified all-seven arena driver:
+
+- **`--custard_entry_module` roots EVERY top-level definition** of the module
+  (and its imports are pulled in).  Any spec helper that mentions `U32.v` /
+  `nat` / `list` then fails `Error 368 Prims.int`.  Mark every proof helper
+  and every spec-only `let` `noextract` (this includes the record helpers and
+  the `let f_seq : U8.t = 0uy` aliases if they root further helpers).
+- **`U32.uint_to_t (U32.v x)` in a runtime expression leaks into the C** as
+  `(FStar.UInt32.v curv :> u32)` and fails `Error 368` in `FStar.UInt32.v`.
+  Write `x` (or `U32.uint_to_t k` with `k : nat`) — never round-trip through
+  `.v` in a `fn` body.
+- **A `let v : nat = U32.v x;` anywhere in the body** is the same leak (a
+  runtime binding of `Prims.int`).  `assert (pure (…))` is erased; a `let` is
+  not.
+- **`--custard_entry <F* long name>`** (e.g. `Pkg.Driver.decode_fn`)
+  extracts one root into its own `--odir`; two units can then be installed
+  side by side (`include/Custard.h`, `include/arena/Custard.h`) without
+  `Custard.h` collisions.  Harnesses that include both must compile in
+  separate translation units (the headers re-declare the same struct types).
+- **`--custard_dump_ir`** prints the IR; grep it for `UInt32.v` to locate the
+  leak (the error message only names the root).
+- The emitted `fn` parameter for a record-array stack is `entry *st` (not `uint32_t *`) —
+  the harness declares `Data_Codec_…_entry st[N];`.
+- Verify the C with `cc -std=c11 -Wall -Wextra -Werror -c Custard.c` before wiring nix.
