@@ -2403,3 +2403,44 @@ these facts — none is obvious from the source:
   roots **every** top-level definition of M (so ghost helpers in M must be
   `noextract` or extraction fails, `Error 368` "recursive datatype
   `Prims.list` has no C representation").
+
+## 34. Deleting dead F\* declarations: the measured mechanics (measured 2026-12-18)
+
+When you delete a block of dead declarations from an F\* module, three things
+break that a compile alone does not tell you about:
+
+- **`Codec.Test.Integration.fst` binds every declaration by name** — its `_iN`
+  lines name the deleted declarations and the module fails with `Error 72`
+  (Identifier not found).  Delete the `_iN` lines whose RHS is the deleted
+  name and **renumber the rest contiguously** (`let _i1 …`).  A quick way to
+  find them: parse the module's top-level `let`/`let rec`/`noeq type`/`type`/
+  `val` names, then drop every Integration line whose RHS
+  `= Codec.<Mod>.<name>` is not in that set.  Measured: 29 bindings removed
+  after one block deletion (397 -> 368); 7 after the next (368 -> 361).
+- **DICTIONARY.md §5a rows for the deleted names become `DEAD EXEMPTION`**
+  in `check-parity.py` — the checker prints every one (`DEAD EXEMPTION: §5a's
+  name row \`x\``).  Delete those rows in the same commit; do not rewrite the
+  exemption to a prefix.  (The checker is the source of the list: pipe its
+  `DEAD EXEMPTION` lines, extract the backticked names, drop the `name | \`x\``
+  rows.)
+- **A name defined TWICE in the F\* tree is a trap for the "is it dead?" grep.**
+  `Codec.Pulse.Decode.fst` defines its own `driver_ok`, `st_list`, `cost`
+  (its own `entry`-typed copies) while `Codec.Lemmas.Pulse.fst` also has
+  `driver_ok`, `st_list*` (about `seq U32.t`).  `grep -w` across the tree
+  reports the OTHER module's copy as a "use" — `grep -rnw x codec/fstar/*.fst`
+  showing a hit outside the defining module does NOT prove the `Lemmas.Pulse`
+  one is used.  Check the qualified use (`G.x`) in the consumer
+  (`grep -n 'G\.x' codec/fstar/Codec.Pulse.Decode.fst`) before calling a
+  declaration live.  When in doubt: do not delete, and record the note in the
+  task box.
+- **Deleting one block can orphan other candidates; re-verify the box's
+  "keep" list.**  A box may say "keep `wf_iso/wf_seq/wf_alt` because
+  `Pulse.Decode` uses them" — true — but also "keep `cost`, `st_list*`,
+  `driver_ok`" when those are in fact the other module's copies.  Re-run the
+  `grep -w` + qualified-use check in the main transcript before assuming.
+
+**Rule (from T12):** re-verify in the transcript, back up to
+a backup directory under `$HOME/.cache/` in the same command (and `ls` it),
+justify the deletion in the commit message, delete in the smallest group that
+compiles, then re-run `fstar.exe -c` on the module, `check-parity.py` exit 0,
+and `nix build .#checks.<sys>.codec`.

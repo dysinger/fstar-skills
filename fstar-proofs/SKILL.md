@@ -10602,3 +10602,38 @@ into a test module left its dependent lemmas (`decode_suffix_pointwise`,
 `decode_suffix`, `decode_arr_to_bytes`, `decode_mem_abs`) where they were — in
 the library module of one tree only.  Move a proof with the definitions it
 depends on, and grep for the names across both trees after the move.
+
+## 157. Strengthening the module-path parity check: set equality over EVERY common name, not row intersection (measured 2026-12-18)
+
+§156 added the module-path check as a row-based intersection test: a graded
+DICTIONARY row passed if its two module sets `L & F` were non-empty.  Two holes,
+both fixed by measuring the trees:
+
+- **an §5a-exempted name is invisible to a row-based check.**  `decode_suffix_pointwise`
+  was in `Codec.Lemmas.Decode` in Lean and `Codec.Test.Golden` in F* after a
+  move — the row-based check exited 0 because the name was not a graded row.
+  Fix: compare every name declared in BOTH trees (`set(lean_names) & set(fstar_names)`),
+  not only rows.  Measured in `codec`: 164 common names, 2 differing
+  (`decode` legitimately split across `Codec.Pulse.Types`/`.Decode`; `refuse`
+  a duplicated test fixture).
+- **intersection is not equality: a name duplicated into an extra module
+  passes.**  Compare the module SETS for equality after removing the
+  F*-only `Codec.Pulse.*`/`Codec.Lemmas.Pulse` tier names from the F* set
+  (`F_common = F - pulse_only(F)`), then `L == F_common`.
+- **an allowlist must be printed with its hit count, never silent.**  The one
+  legitimate non-equality (`refuse`, a duplicated test fixture) is an
+  entry `{name: reason}` printed as `1 allowlisted (\`refuse\`: … (hit 1x))`.
+- **print the denominator**: how many common names were compared, how many
+  skipped (F*'s copy only in the C tier), constructors compared (7/7), and the
+  F*-only declarations elsewhere (exclude the `_iN` Integration binders and
+  the case-folded constructors, or the count is noise).
+- **the constructors are a special case**: `iso`/`Iso` differ in case so they
+  are not in `common`; compare the inductive's module (`Codec`/`codec` ->
+  `Codec.Types`) as a 7-of-7 group.  `byte`/`pure`/`empty` are also names of
+  test-module defs in Lean — compare the INDUCTIVE's module only, not the
+  name's full module set (a set comparison there flagged `Codec.Test.Bench`).
+- **the self-test gains two mutations**: an §5a name duplicated into another
+  module -> RED (`MODULE PATH`), and a graded name duplicated into an extra
+  module -> RED.  A planted decoy name that collides with a REAL F* name
+  (`suffix_narrow` exists in `Codec.Lemmas.Types`) now fails the set
+  comparison — use invented names (`paritySelfTestNarrow`) in the self-test.
