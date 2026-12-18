@@ -2561,3 +2561,52 @@ Phase 11 renamed five families in one commit (F\* + Lean + Integration + DICTION
   `measure`, `node`, `well-formed`, `decode`'s tie) and rename the whole
   tier — C symbol names (`pulse.nix`, `pairing.nix`, `bench`) in the same
   commit.
+
+## 38. Giving a family its same-word twin in F*: the `rel_*` clause lemmas, the `Iso.*` twins, and the measured count (measured 2026-12-18)
+
+- **The F* twin of a Lean `Iff.rfl` clause lemma is `assert_norm`.**  Lean's
+  `Rel_iso`/`Rel_seq`/`Rel_alt`/`Rel_empty`/`Rel_pure`/`Rel_byte`/`Rel_satisfy`
+  are all `Iff.rfl` because `Rel` is a `def`.  F*'s `rel` is a recursive `let`,
+  so the same clauses are proved with the `assert_norm` shape:
+  ```fstar
+  let rel_alt (#a: Type) (d1 d2: codec a) (x: a) (s: byte_seq) : Lemma
+    (rel (Alt d1 d2) x s <==> (rel d1 x s \/ rel d2 x s)) =
+    assert_norm (rel (Alt d1 d2) x s <==> (rel d1 x s \/ rel d2 x s))
+  ```
+  All seven verified at `--report_assumes error`, rc=0, in `Codec.Lemmas.Types`.
+  This is the same shape `rel_prod_unfold` already had — so `rel_seq` REPLACES
+  `rel_prod_unfold` and `rel_iso` replaces `rel_iso_pack` (same statement,
+  same call sites: redirect them and delete the old `let`; a duplicate `let`
+  in another module must go too — `seq_rel_unfold` was `rel_prod_unfold`'s
+  twin at the same statement).
+- **A `let` with a `Lemma` body can be named without a `val`, and the
+  statement's `by`-style casts must be `show`n from the hypothesis that is in
+  scope.**  `Iso.*` twins: `iso_unapply_eq_some_of_apply i x y : Lemma (requires
+  iso_apply i x == Some y) (ensures iso_unapply i y == Some x) = iso_law i x y`
+  — the `iso_law` projection is a `Lemma`, so the proof is the call, not `()`.
+  `iso_refl a : iso a a` is an `MkIso` literal.
+- **`rel_iso_pack`/`seq_rel_unfold`/`rel_prod_unfold` were the SAME concept
+  under three words: removing them is part of the rename, not a slip.**
+  `rel_prod_intro` stays (it is F*'s intro lemma, no Lean word).
+- **After a rename, `Codec.Test.Integration` is the module that breaks and the
+  one that pins the rename.**  Every F* lemma has a `_iN` binding whose TYPE
+  restates the lemma; when you replace a name, re-point `_iN`'s `= Old.name`
+  to the new module (e.g. `Codec.Lemmas.Types.rel_seq`) and ADD a fresh
+  binding for each new lemma (`_i357`–`_i367` here).  Bind every new name:
+  the Integration is the by-name guard (`MANDATES.md` 30).
+- **What a rename of this kind closes, counted (the honest measurement):** an
+  initial 99 raw F*-only names dropped to 75 after the namespace/camel
+  convention, then to 56 by: 7 rel_* + 4 iso_* clause/lemma twins, 13 names via
+  removing three old-word duplicates, 11 suffix_* Lean twins, the
+  `rel_between_fwd`/`_bwd` pair, and the dotted-def scanner fix (6 `iso_*`).
+  **The rest (56) are F* proof-internal SMT steps (`memP_*`, `many_*`,
+  `optional_*`, `pdprod_go`, `pmap`, `lemma_*`) — the next step of the same
+  pass, not a loss.**  A count that disagrees with its own table has shipped
+  repeatedly: quote the checker's printed line, not memory.
+- **The reverse direction (Lean→F*) needs the carrier list in ONE place.**
+  `check-names.py --reverse` reads the `carrier` fenced block of
+  `DICTIONARY.md` §3.2 — a `| carrier | name |` line per Lean-only
+  length-index lemma; 98 names, printed with its count.  The first write of
+  that block did not match the reader (`read_carrier` looked for a backticked
+  name; the block had plain names) → count 0 parsed.  Make the format and the
+  reader agree, then plant a name and watch the number move.
