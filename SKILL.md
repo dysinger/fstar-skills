@@ -49,6 +49,8 @@ skills describe **one** toolchain — the current F\* build:
 | A name-presence parity checker cannot see that a name is in a different module in the two trees — the module-path check and its exemptions | [fstar-proofs §156](fstar-proofs/SKILL.md) |
 | Delete dead declarations: Integration `_iN` renumbering, DEAD EXEMPTION §5a rows, twice-defined-name trap, dependency-order reorder, the extracted C type name after a dedupe `open` | [fstar-build §34–§35](fstar-build/SKILL.md) |
 | A local `let` that grep calls unused can be an SMT hypothesis (deleting it gives `Error 19`); Integration binding TYPES that cite a deleted name | [fstar-proofs §158](fstar-proofs/SKILL.md) |
+| Rename a family across both trees: word-boundary regex, longest key first, Integration binding types, §5a rows, an allowlist entry for a shared word | [fstar-build §36](fstar-build/SKILL.md) |
+| Lean `lake build` green does NOT elaborate `Codec.Test.*` — `lake build Codec.Test.Integration` explicitly; a namespace block hides a moved name from `#check` | [fstar-proofs §159](fstar-proofs/SKILL.md) |
 | Understand types, effects, operators, syntax | [fstar-lang](fstar-lang/SKILL.md) |
 | Use Seq, List, Map, Set, Option | [fstar-stdlib](fstar-stdlib/SKILL.md) |
 | `FStar.List.Tot` has no `take`/`drop`; `Seq.fold_left`/`Seq.count` are gone; `seq_to_list` head ≠ `index 0` | [fstar-stdlib §12–§14](fstar-stdlib/SKILL.md) |

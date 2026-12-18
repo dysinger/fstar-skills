@@ -2478,3 +2478,44 @@ single-module check:
 - **A `let b2 = ...` inside a proof body can be an SMT hypothesis, not dead**
   — see `fstar-proofs` §158.  "grep says 1 hit" does NOT mean delete it; if
   deleting turns the proof RED, restore it and note it in the box.
+
+## 36. Renaming a family across both trees: the measured mechanics (measured 2026-12-18)
+
+Phase 11 renamed five families in one commit (F\* + Lean + Integration + DICTIONARY).
+
+- **A family rename is a word-boundary regex over every file that names it**, not a
+  hand edit: `re.sub(r'\b'+old+r'\b', new, s)` over `*.fst`, `*.nix`, `*.sh`,
+  `*.lean`, `*.md`.  `slice1` → `tail1` hit `Codec.Types.fst`, `Codec.Lemmas.Decode.fst`
+  and `Codec.Test.Integration.fst` — a grep for the declaration alone misses the
+  two proof uses in another module and the Integration `_iN` binding.  Check the
+  count printed per word (the script prints `old N -> new`).
+- **Do NOT rename a prefix that is also part of a longer identifier.**  `wire_b0`
+  → `b0` is fine with `\b`; `decode_one` → `decode_at` must NOT also hit
+  `decode_one_mem` (rename `decode_one_mem` first, longest key first), and
+  `slice1` must not hit `slice10`.  Sort the pairs by descending length.
+- **A rename of a `val` + `let` pair renames both lines** (the regex catches
+  `val x` and `let x`), and the `.fst.checked` cache must be rebuilt: F\* reads
+  the `.checked` of a dependency, so re-verify the **changed** modules in
+  dependency order (a `.checked` with the old name is stale).
+- **An Integration binding whose TYPE spells a renamed name must be rewritten
+  in the same pass** (`Codec.Test.Alt.wire_b0` → `b0`, and the qualified
+  spelling `Codec.Test.Types.b0` if that module has the word) — the generator
+  is not in the tree; the `_iN` lines are hand-maintained, so re-run the regex
+  over `Codec.Test.Integration.fst` and verify it.
+- **A renamed name that then collides in the module's `open` scope** (two
+  modules `open`ed, both declaring `b0`) breaks `assert_norm` resolution: the
+  last `open` wins.  `Codec.Test.Alt` deliberately does NOT `open Codec.Test.Types`
+  (its SMT context is isolated) — so its own `b0` stays local, while lemmas that
+  cite `Codec.Test.Types.b0` qualified do not collide.
+- **The dictionary is the second half of the rename.**  `check-parity.py` fails
+  `DEAD EXEMPTION` for every §5a row of an old name and `UNROWED API` for every
+  new name; rewrite the §5a `name | old` rows to `name | new`, and the §4
+  graded rows' cells.  A row for an absent name is a failure — do not add new
+  rows, edit the existing ones.
+- **A rename that moves a word into both `Codec.Test.Types` and `Codec.Test.Alt`
+  needs an allowlist row** in `check-parity.py`'s `MODULE_PATH_ALLOW` (printed
+  with its count), with the reason.  Adding one is honest; hiding one is not.
+- **The gate after a family rename** is the full set, not the single module:
+  `fstar.exe -c --report_assumes error` on every touched module, `nix build
+  .#codec-fstar` (all `.fst.checked` written), `lake build` + `lake build bench`,
+  `check-parity.py` exit 0, `check-parity.py --self-test`, `lint-tasks.py`.

@@ -10670,3 +10670,31 @@ delete a declaration, re-generate the Integration bindings for the lemmas that
 REFERENCED it: re-point the type spelling to the new module (`Codec.Test.Types.b0`)
 and renumber the `_iN` — do not assume only the removed name's own `_iN` line
 is affected.
+
+## 159. A Lean `lake build` that is green does NOT elaborate `Codec.Test.*` — the Integration guard silently rots (measured 2026-12-18)
+
+- **`lake build` builds only what the library root imports.**  `Codec.lean`
+  imports the library modules only (the aggregator's own rule: no `Test.*`).
+  `lake build` is green while `Codec.Test.Integration` has **never** elaborated
+  since a move: measured, `lake build Codec.Test.Integration` failed with
+  `Unknown identifier suffix_consumed_lt` / `decode_suffix_pointwise` — the two
+  names had been moved into a `namespace Codec.Test.Golden` block in
+  `Codec/Test/Golden.lean` (B5) and the `#check @name` lines in `Integration`
+  sit at the module root: the namespace hides them.
+- **The fix is a namespace boundary, not a rename.**  `Codec/Test/Golden.lean`
+  had two `namespace Codec.Test.Golden` blocks (the second opened after the
+  first `end`); the second block held the row lemmas and the one-answer decoder.
+  The `#check`s for the row/theorem names resolve because the declaration is at
+  the module root; the two suffix lemmas stayed inside the second namespace and
+  their `#check`s need the qualified `@Codec.Test.Golden.decode_suffix_pointwise`.
+  Closing the second namespace before the row names made every other `#check`
+  resolve **and** left the two suffix lemmas in their namespace.
+- **So the Integration gate needs `lake build Codec.Test.Integration` (and
+  `lake build bench`) explicitly** after any test-module edit; a green `lake
+  build` claims nothing about `Codec.Test.*`.  Add the explicit build to the
+  gate set (the F\* side: `nix build .#codec-fstar` covers every `.fst` because
+  its `order=` list names them; Lean's `lake build` does not).
+- **A namespace that a moved declaration sits in is part of its name.**  A
+  `#check @x` written at the top of `Integration` is resolved **unqualified**;
+  a name inside `namespace N` must be `@N.x` unless `open N` is in scope.  After
+  any move, compile `Integration` itself, not the moved module.
