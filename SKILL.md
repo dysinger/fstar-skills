@@ -47,6 +47,8 @@ skills describe **one** toolchain — the current F\* build:
 | A consumer flake now fails with `Function called without required argument "mimalloc-src"` | [fstar-build §14](fstar-build/SKILL.md) |
 | Split one F* module into many: `.checked` not written when a dep is missing (Warning 247), dep order, `assert_norm` does not cross modules, `open` last-wins, rename collisions | [fstar-build §33](fstar-build/SKILL.md) |
 | A name-presence parity checker cannot see that a name is in a different module in the two trees — the module-path check and its exemptions | [fstar-proofs §156](fstar-proofs/SKILL.md) |
+| Delete dead declarations: Integration `_iN` renumbering, DEAD EXEMPTION §5a rows, twice-defined-name trap, dependency-order reorder, the extracted C type name after a dedupe `open` | [fstar-build §34–§35](fstar-build/SKILL.md) |
+| A local `let` that grep calls unused can be an SMT hypothesis (deleting it gives `Error 19`); Integration binding TYPES that cite a deleted name | [fstar-proofs §158](fstar-proofs/SKILL.md) |
 | Understand types, effects, operators, syntax | [fstar-lang](fstar-lang/SKILL.md) |
 | Use Seq, List, Map, Set, Option | [fstar-stdlib](fstar-stdlib/SKILL.md) |
 | `FStar.List.Tot` has no `take`/`drop`; `Seq.fold_left`/`Seq.count` are gone; `seq_to_list` head ≠ `index 0` | [fstar-stdlib §12–§14](fstar-stdlib/SKILL.md) |

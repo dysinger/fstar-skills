@@ -2444,3 +2444,37 @@ a backup directory under `$HOME/.cache/` in the same command (and `ls` it),
 justify the deletion in the commit message, delete in the smallest group that
 compiles, then re-run `fstar.exe -c` on the module, `check-parity.py` exit 0,
 and `nix build .#checks.<sys>.codec`.
+
+## 35. Delete / dedupe a declaration and the build-order + extraction-name
+consequences (measured 2026-12-18)
+
+Following §34 (delete dead decls), three consequences are not visible in the
+single-module check:
+
+- **`src/` `default.nix` keeps a DEPENDENCY ORDER list, not a `*.fst` glob.**
+  After deleting a block, if a module now cites a name from a module that
+  comes LATER in `order=`, the build fails with
+  `FAIL: 19 .fst but 17 .fst.checked -- a module is not in the order list`
+  (the cited module's `.checked` did not exist when its dependent was
+  checked -> Warning 247, no checked file).  Measured: `Codec.Test.Alt` began
+  citing `Codec.Test.Types.b0`, so `Codec.Test.Types.fst` had to move before
+  `Codec.Test.Alt.fst` in the list.  Fix: reorder the dependency list, then
+  `nix build .#codec-fstar`.
+- **De-duplicating a repeated type via `open` changes the extracted C type
+  name.**  `ans`/`mk_some`/`mk_none` were declared in BOTH `Codec.Pulse` and
+  `Codec.Pulse.Decode`; dropping the `Pulse.Decode` copy and `open Codec.Pulse`
+  made the extractor emit `Codec_Pulse_ans__uint8` (the defining module's
+  prefix) instead of `Codec_Pulse_Decode_ans__uint8` — and the C harness in
+  `pairing.nix` that spelled the old type name failed to compile
+  (`unknown type name`).  Re-point the harness's type name in the same commit;
+  re-run `nix build .#codec-pulse` and `.#codec-pairing`.
+- **A `noextract` is a separate line and is deleted WITH its block.**  When
+  the block you delete starts with a `noextract` line, remove that line too
+  (a dangling `noextract` before the next declaration is accepted but wrong);
+  and a block that is `noextract let x = ...` on two lines needs both lines
+  removed.  The same is true for a `(** ... *)` doc block above the `let` —
+  walk back over doc comment, `noextract` and the trailing blank when computing
+  the block's extent; a plain "delete the `let` line" leaves the doc orphaned.
+- **A `let b2 = ...` inside a proof body can be an SMT hypothesis, not dead**
+  — see `fstar-proofs` §158.  "grep says 1 hit" does NOT mean delete it; if
+  deleting turns the proof RED, restore it and note it in the box.

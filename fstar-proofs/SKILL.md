@@ -10637,3 +10637,36 @@ both fixed by measuring the trees:
   module -> RED.  A planted decoy name that collides with a REAL F* name
   (`suffix_narrow` exists in `Codec.Lemmas.Types`) now fails the set
   comparison — use invented names (`paritySelfTestNarrow`) in the self-test.
+
+## 158. A local `let` that "no one uses" can be an SMT hypothesis — deleting it
+turns the proof RED (measured 2026-12-18)
+
+An audit of `Codec.Test.Golden.fst` called two locals dead: `let h0 : squash
+(...) = decode_prod_unfold d1 d2 #n s in` and `let b1 / b2 = decode_suffix d1
+s x1 t1` inside the `Seq` branch of `decode_suffix`.  Each occurs exactly ONCE
+in the tree (its own binding).  Deleting them made `Codec.Test.Golden.fst`
+fail with `Error 19 at :1033` (an assertion) and a subtyping failure at
+`:1041`.
+
+**Why.** In F* a `let x = lemma … in` is not only a name: it **applies the
+lemma and pushes its conclusion into the SMT context**.  The conclusion is what
+makes the later assertions provable.  The name is never mentioned again because
+`let _ = ...` was written as a named binding.  grep cannot see this: the
+"unused" local is a `squash` fact the solver uses implicitly.
+
+**Rule.** Before deleting a local `let` in a proof body, delete it, verify the
+module and read the error: if the error is `Error 19` at a later assertion (or
+a subtyping failure) the binding was load-bearing — restore it and record
+"kept because it is an SMT hypothesis" in the task box.  Only a local that you
+can remove AND still verify is dead.  Do not trust a reference-count list for
+proof-body locals; measure it.
+
+**Corollary (Integration `.fst` binding types).**  Deleting a name from a
+module also breaks `Codec.Test.Integration.fst` lines whose *type* mentions the
+deleted name: the `alt_arm_left` binding's type spells `Codec.Test.Alt.b0` in
+its type, so after `Codec.Test.Alt` stopped declaring `b0` the binding failed
+with `Error 72: Identifier b0 not found in module Codec.Test.Alt`.  When you
+delete a declaration, re-generate the Integration bindings for the lemmas that
+REFERENCED it: re-point the type spelling to the new module (`Codec.Test.Types.b0`)
+and renumber the `_iN` — do not assume only the removed name's own `_iN` line
+is affected.
