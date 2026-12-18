@@ -2519,3 +2519,45 @@ Phase 11 renamed five families in one commit (F\* + Lean + Integration + DICTION
   `fstar.exe -c --report_assumes error` on every touched module, `nix build
   .#codec-fstar` (all `.fst.checked` written), `lake build` + `lake build bench`,
   `check-parity.py` exit 0, `check-parity.py --self-test`, `lint-tasks.py`.
+
+## 37. Naming parity across the two trees: F* `let` cannot start uppercase, and the one-word rule is measured by a two-directional gate (measured 2026-12-18)
+
+- **F* `let`/`val` names MUST start lowercase — `let Rel_iso ...` is `Error 168`
+  (syntax error).**  A Lean family written in the other tree's word
+  (`Rel_iso`, `Suffix.consumed`) is spelled lowercase in F*: `rel_iso`,
+  `suffix_consumed`.  That case difference is the permitted one
+  (MANDATES 33: "capitalisation does not").  Probe the spelling before you
+  plan a rename: `fstar.exe -c` a one-line `let Rel_x ...` gives `Error 168`,
+  and `let rel_x ...` verifies.
+- **A parity gate that you WIDEN to pass is not parity.**  The honest measure
+  is the one-sided list the gate prints before any exemption: 298 F* names
+  with no Lean same-word twin (199 C tier, legit; 99 outside), and the reverse
+  82 Lean-only names.  A "fix" that made the gate accept §5a rows / paired
+  rows / snaked-camel by script looked green and was reverted.
+  Close a box by a twin or a rename; never by adding an exemption path.
+- **"Same word" is a two-sided mapping, and both sides must be read with the
+  namespace in the name.**  The Lean scanner that takes only the last
+  component (`m.group(1).split('.')[-1]`) loses `Iso.nil` (stored as `nil`),
+  and a `namespace Codec` around `def Iso.nil` makes the full name
+  `Codec.Iso.nil`.  Normalise `flat(x) = x.replace('_','').replace('.','').lower()`
+  and compare against the full name, its last component, and its
+  `Codec.`-stripped form.  Then the real residue is 75 F*-only and 82
+  Lean-only — not 99 / 82.
+- **A "same concept under two words" pair is the defect, not a caveat.**
+  Measured: F* `rel_prod_unfold` / `rel_iso_pack` state what Lean calls
+  `Rel_seq` / `Rel_iso`; `seq_rel_unfold` is a duplicate of `rel_prod_unfold`
+  in another module.  Rename F* to the Lean word (lowercase) and merge, or
+  add the missing `rel_alt`/`rel_empty`/`rel_pure`/`rel_byte`/`rel_satisfy`
+  to F* (the `rel` clauses, `assert_norm`, the `rel_prod_unfold` shape).
+- **The carrier is the only language-forced asymmetry.**  Lean's
+  `cast_*`/`concat_*`/`splice_*`/`bdrop_*`/`btake_*`/`prepend_*`/`sub_sub_*`
+  (82 names) exist because its `Bytes n` is a length index (`§8a` row 1);
+  F*'s `byte_seq` needs none.  Put that set in ONE dictionary list (printed
+  with its count), not 80 §5a name rows.
+- **A §5b "reading" of a coined stem is not a citation** (`MANDATES` 34).  The
+  C tier's names (`ang*`, `ent_*`, `dec_*`, `gst_*`, `sem_*`, ...) are
+  citable only by the §5b table; the rename task is to take the
+  `SHARED.md` §5.2 / `README` word (`answer`, `leaf`, `stack`, `remaining`,
+  `measure`, `node`, `well-formed`, `decode`'s tie) and rename the whole
+  tier — C symbol names (`pulse.nix`, `pairing.nix`, `bench`) in the same
+  commit.
