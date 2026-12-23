@@ -2610,3 +2610,39 @@ Phase 11 renamed five families in one commit (F\* + Lean + Integration + DICTION
   that block did not match the reader (`read_carrier` looked for a backticked
   name; the block had plain names) → count 0 parsed.  Make the format and the
   reader agree, then plant a name and watch the number move.
+
+## 39. The name-parity gate after the twins: dictionary rows, the table parser, and the carrier list (measured 2026-12-18)
+
+- **After a twin the §5a row is superseded**: a `name | X | F* | *Proof-internal
+  step (class 2)* …` row for a name that now has a graded §3 row should be
+  DELETED (the graded row covers it).  `check-parity.py` will not complain
+  either way (it only prints "rows exempting nothing UNROWED today"), so this
+  is a cleanup a session must do by reading.
+- **A row's concept cell must not contain a `|`** — even inside backticks
+  (`` `|s0| = 1` ``).  The markdown table split breaks and the row becomes a
+  different column count: `check-parity.py` silently ignores it → "UNROWED
+  API" for the name you just added.  Write the concept in words.
+- **Rows inserted after a blank line start a NEW (headerless) table** — the
+  parser resets `in_table` on a blank line, sees the first row as a `header`
+  (not a recognised `Lean`/`F*` header) and drops the rest.  The row must be
+  contiguous with the table: insert directly after the last existing row
+  (no blank line between).
+- **`check-parity.py`'s module-path check applies to EVERY common name**, so
+  each new Lean twin must sit in the module the F* declaration lives in: e.g.
+  `Codec.Decode` (`pmap`, `pdprod_go`, `decode_prod_unfold`), `Codec.Lemmas.Decode`
+  (`unfold_go`, `memP_pdprod_go`, …), `Codec.Lemmas.Types` (`memP_append`, …),
+  `Codec.Types` (`tail1`, `lemma_len0`, …), `Codec.Lemmas.Encode`
+  (`lemma_append_empty`), `Codec.Lemmas.Combinators` (all 18 `many_*`/`optional_*`).
+- **The §3.2 `carrier` block is read in BOTH directions** (`carry` subtracts
+  the name from the F* list too): adding `| carrier | byte_seq |` closes the
+  F* carrier alias `byte_seq = Seq.seq UInt8.t` (Lean's carrier is `Bytes n`).
+  The block is now 99 rows: 98 Lean lemmas + `byte_seq`.
+- **The count that closes the pass**, quoted from the checker: `check-names.py
+  --assert-empty` exit 0 prints "F* API names with no Lean same-word twin: 0
+  (+ 199 C-tier §8a row 3, + 1 carrier §8a row 1)"; `check-names.py --reverse`
+  prints "Lean API names with no F* same-word twin: 0"; `check-parity.py` exit 0
+  (149 rows, 302 names; 341 §5a rows after the 52 deleted).
+- **Do not add an exemption path to close a list** — the closure is a Lean twin
+  in the same module (52 this session: 3 + 8 + 13 + 1 + 11 + 16 in the modules above),
+  each a graded row (`SAME`, or `CLOSE` §8a row 1 when the statement carries a
+  Lean `cast`/`concat`).
