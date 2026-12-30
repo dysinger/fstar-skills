@@ -2646,3 +2646,68 @@ Phase 11 renamed five families in one commit (F\* + Lean + Integration + DICTION
   in the same module (52 this session: 3 + 8 + 13 + 1 + 11 + 16 in the modules above),
   each a graded row (`SAME`, or `CLOSE` §8a row 1 when the statement carries a
   Lean `cast`/`concat`).
+
+## 40. Renaming an entire tier's vocabulary and closing the name-parity gate: the measured mechanics (measured 2026-12-30)
+
+- **A pure alpha-rename preserves verification; proof bodies do not change.**
+  One pass renamed 114 of the 201 F*-only C-tier names as a whole-identifier
+  regex over the four C-tier modules + `Codec.Test.Integration`:
+  `re.sub(r'(?<![A-Za-z0-9_])(name1|name2|…)(?![A-Za-z0-9_])', lambda m: MAP[m],
+  src)` with the names sorted **longest-first** and a lookaround (not `\b`: `\b`
+  does not stop a `_`-joined identifier mid-word, and F* names are full of `_`).
+  Proof bodies are untouched, so every module re-verifies with only the
+  `--report_assumes error` check; a whole-tier rename is NOT a proof risk.
+  Verify in dependency order (Types -> Lemmas.Pulse -> Pulse -> Pulse.Decode ->
+  Integration) after deleting the old `.fst.checked`.
+- **The C-visible surface (`fn` names, `ans`/`node`/`entry`/`decode`) is NOT the
+  proof-internal vocabulary.**  Renaming proof-internal names leaves the
+  extracted C symbol names, the extraction nix files' prefixes, the pairing
+  harness and the bench untouched — no tool needs editing.  Check first:
+  `grep` the tooling for each renamed name; if none appear, the tooling stays.
+- **The C-tier count is a property of the checker's 2-char skip.**  It counts
+  only names longer than 2 chars (`len(bare) <= 2: continue`).  Renaming
+  `gk`/`gs` to `ghost_frame_kind`/`ghost_stack` moved the count 199 -> 201 with
+  no declaration added — the same kind of "a count that disagrees with its
+  table" trap.  When the count moves, say why in the commit and the banner.
+- **The dictionary §5a/§5b repoint is a regex over the `covers` cell**, not a
+  rewrite: the §5a rows are `name | \`old\` | F* | …`, so
+  `re.sub(r'^(?:name|prefix) \| \`([A-Za-z0-9_.]+)\`', fix)` where the cell is
+  in the map rewrites them in place, and the §5b table's "names that carry the
+  word" cells get the new names.  After it the parity checker must show no
+  `DEAD EXEMPTION` (old row) and no `UNROWED API` (new name) — the gate is the
+  list, not a reading.
+- **The carrier list is confirmed per name, not just counted.**  True
+  carrier-forced set = Lean's `bdrop`/`btake`/`cast_*`/`concat_*`/`splice_*`/
+  `prepend_*`/`drop_*`/`sub_sub_*`/`Rel_cast*`/`emptyBytes*`/`eq_irrel`/
+  `rel_byte_cast`/`relRepeat_cast`/`decode_seq_mem`/`splice_read` (70) + `Bytes`
+  + `byte_seq` (72).  **NOT carrier:** the seven `Rel_*` clauses (twins exist)
+  and the `Iso.*`/`Codec.*` paper values (`nil`, `cons`, `inverse`, `unit`,
+  `optionSome`, `betweenIso`, `law_iff`, `refl`,
+  `apply_eq_some_of_unapply`, `unapply_eq_some_of_apply`) — their F* twins are
+  `iso_*` under the namespace convention.  Read what the set is *for* (a
+  cast/Fin/Nat length change), not what it currently lists.
+- **Two scanner bugs in `check-names.py` produced 23 phantom carrier names:**
+  1. `_lean_namespaces` turned `def Iso.nil` inside `namespace Codec` into
+     `Codec.nil` (it took `m.group(1).split('.')[-1]`); it is `Codec.Iso.nil`
+     — keep the declaration's own qualification: `ns + '.' + full`.
+  2. `reverse()` compared only `word_key(n)` and `word_key(bare)`; a dotted
+     Lean path under the namespace-prefix convention (`Iso.nil` <-> `iso_nil`)
+     is matched by trying **every suffix** of the dotted path:
+     `[word_key('.'.join(parts[i:])) for i in range(len(parts))]`.
+  Non-vacuity after the fix: drop F* `iso_nil` -> `Iso.nil`/`nil`/`Codec.Iso.nil`
+  come back.
+- **`--citable` is the "every name is citable" gate**: for every API
+  declaration (module in the API set, probes skipped) it prints the citation —
+  graded row / §5a row / carrier list / C tier / builtin — and exits 1 on an
+  uncited one.  `603 of 603 API declarations cited, 0 uncited`.  Make it
+  non-vacuous by deleting one graded row in a scratch copy (`--root`); both the
+  Lean and F* declaration of that name turn `UNCITED` and exit 1.  Its limit:
+  it proves a citation exists, not that it is the right word or grade.
+- **`--root` must reach the dictionary.**  `citable()` first read the
+  dictionary from the script's own directory (`_P(here, 'DICTIONARY.md')`) and
+  ignored `--root`; the scratch mutation then passed.  Point every path at
+  `root` or the non-vacuity test tests nothing.
+- **`__pycache__/*.pyc` is tracked in this repo.**  Importing the parity checker
+  from the names checker (`--citable`) regenerates the tracked
+  `check-parity.cpython-314.pyc`; restore it (`git checkout -- …pyc`) rather
+  than committing binary noise.
