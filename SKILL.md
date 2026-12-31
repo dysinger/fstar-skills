@@ -54,6 +54,7 @@ skills describe **one** toolchain — the current F\* build:
 | Give a family its same-word F* twin: `assert_norm` clause lemmas (`rel_alt` …), `Iso.*` twins, removing the old-word duplicates, Integration `_iN` renumbering, the measured 99→56 count | [fstar-build §38](fstar-build/SKILL.md) |
 | Close the name-parity gate: dictionary rows for new twins, the `|` in a table cell trap, a blank line starts a new table, same-module twin rule, the §3.2 carrier list read both ways (`byte_seq`) | [fstar-build §39](fstar-build/SKILL.md) |
 | Rename an entire tier's vocabulary as a pure alpha-rename (proof bodies unchanged, C surface untouched), the C-tier count moving on the 2-char skip, §5a/§5b repoint, carrier list confirmed per name, the namespace-qualification and reverse-suffix scanner fixes, and `--citable` | [fstar-build §40](fstar-build/SKILL.md) |
+| A spike is an experiment, not a repo artifact: named for the activity, identifiers uncitable, a hand-run `.sh` outside nix, and it priced a convention the shipped driver does not use — the record is the table in the doc, not the instrument | [fstar-build §41](fstar-build/SKILL.md) |
 | Lean `lake build` green does NOT elaborate `Codec.Test.*` — `lake build Codec.Test.Integration` explicitly; a namespace block hides a moved name from `#check` | [fstar-proofs §159](fstar-proofs/SKILL.md) |
 | Understand types, effects, operators, syntax | [fstar-lang](fstar-lang/SKILL.md) |
 | Use Seq, List, Map, Set, Option | [fstar-stdlib](fstar-stdlib/SKILL.md) |

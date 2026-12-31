@@ -2711,3 +2711,34 @@ Phase 11 renamed five families in one commit (F\* + Lean + Integration + DICTION
   from the names checker (`--citable`) regenerates the tracked
   `check-parity.cpython-314.pyc`; restore it (`git checkout -- …pyc`) rather
   than committing binary noise.
+
+## 41. A spike is an experiment, not a repo artifact; the record is the table, not the instrument (measured 2026-12-31)
+
+Two files from a 2026-12-12 experiment (`bench/iso-spike.c`,
+`run-iso-spike.sh`) sat in the tree for three weeks and were deleted by the
+owner.  Three things were wrong with them, and each is a check a
+session can run on its own leftovers:
+
+- **Named for the activity.**  `iso-spike`, `run-iso-spike.sh`, `NOIPA`,
+  `opaque8`, `apply_impl`, `run_direct` — none is in the dictionary or the
+  paper (`MANDATES.md` 34).  `grep -rn <name>` over the tree finds only the
+  file itself.  **A name is a deliverable too.**
+- **Outside the build.**  The F* bench is a nix derivation
+  (`bench/bench.nix`, an `extraChecks` entry folded into the package's composite
+  check: builds `bench-ref` + `bench-pulse`, asserts the sinks agree, a ratio
+  exists).  The spike was a hand-run `mktemp -d` script — a number no gate
+  re-checks.  **A hand-run script is not a bench; the derivation is.**
+- **Priced a thing the tree does not ship.**  It measured `apply` through a
+  struct field ("the shape F*'s record and the emitted C give"), but the
+  shipped driver (`Codec.Pulse.Decode.fst`) pushes `frame_iso` and descends to
+  `nd.left` — it emits no `apply` call.  **Re-read the shipped code before
+  citing a spike's premise**: the design it priced was since replaced
+  and the file outlived its own premise.
+
+**What to do instead.**  Put the measured table in the doc (`BENCH.md`, a
+`SHARED.md` §), keep the backup path in the tasks box, and delete the
+instrumentation.  When a spike's question is answered, the *number* is the
+artifact; the `.c`/`.sh` that produced it is scaffolding.  One commit: `git rm`
+the two files, edit the doc that cited them (and any comment that names them),
+tick the box with the backup path + the reason.  The gates do not move: no
+build consumed the files.
